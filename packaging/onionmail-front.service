@@ -1,0 +1,22 @@
+[Unit]
+Description=OnionMail Reborn web front end
+Documentation=https://github.com/proximacentav-pp/onionmail-reborn
+After=network-online.target onionmail.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=debian-onionmail
+Group=debian-onionmail
+EnvironmentFile=-/etc/default/onionmail-reborn
+ExecStart=/usr/bin/om-front
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/etc/onionmail /var/lib/onionmail /var/onionmail /var/log/onionmail
+
+[Install]
+WantedBy=multi-user.target

@@ -102,3 +102,30 @@ func TestSameOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestSameOriginStrictRejectsMissingHeaders(t *testing.T) {
+	cases := []struct {
+		origin, referer string
+		want            bool
+	}{
+		{"", "", false},
+		{"http://abc.onion", "", true},
+		{"http://evil.example", "", false},
+		{"null", "", false},
+		{"", "http://abc.onion/admin/index.html", true},
+		{"", "http://evil.example/x", false},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest(http.MethodPost, "http://abc.onion/admin/storage.html", nil)
+		r.Host = "abc.onion"
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		if c.referer != "" {
+			r.Header.Set("Referer", c.referer)
+		}
+		if got := sameOriginStrict(r); got != c.want {
+			t.Fatalf("origin=%q referer=%q: got %v want %v", c.origin, c.referer, got, c.want)
+		}
+	}
+}

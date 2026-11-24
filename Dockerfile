@@ -13,6 +13,7 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 
+# Seed data and runtime dirs must be writable by the non-root service user.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates gnupg wget curl openssl iproute2 openssh-server \
@@ -20,13 +21,14 @@ RUN apt-get update \
       net-tools procps util-linux tini \
  && rm -rf /var/lib/apt/lists/*
 
-COPY onionmail_1.12.0-1_all.deb /tmp/onionmail_1.12.0-1_all.deb
-COPY onionmail_1.12.0-1_all.deb.sha256 /tmp/onionmail_1.12.0-1_all.deb.sha256
-RUN cd /tmp \
- && sha256sum -c onionmail_1.12.0-1_all.deb.sha256 \
+WORKDIR /tmp/onionmail-install
+COPY onionmail_1.12.0-1_all.deb /tmp/onionmail-install/
+COPY onionmail_1.12.0-1_all.deb.sha256 /tmp/onionmail-install/
+RUN sha256sum -c onionmail_1.12.0-1_all.deb.sha256 \
  && dpkg -i onionmail_1.12.0-1_all.deb \
- && rm -f onionmail_1.12.0-1_all.deb onionmail_1.12.0-1_all.deb.sha256 \
+ && rm -f /tmp/onionmail-install/* \
  && rm -rf /var/lib/apt/lists/*
+WORKDIR /
 
 RUN mkdir -p /opt/seed \
  && cp -a /etc/onionmail /opt/seed/etc-onionmail \
@@ -42,7 +44,13 @@ COPY --from=build /out/om-front /usr/local/bin/om-front
 COPY --from=build /out/om-voucher /usr/local/bin/om-voucher
 COPY languages.json /usr/local/share/onionmail/languages.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/om /usr/local/bin/om-front /usr/local/bin/om-voucher
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/om /usr/local/bin/om-front /usr/local/bin/om-voucher \
+ && mkdir -p /var/log/onionmail /var/lib/onionmail /var/onionmail \
+ && chown -R debian-onionmail:debian-onionmail /etc/onionmail /var/lib/onionmail /var/onionmail /var/log/onionmail
+
+# Run the container as the unprivileged onionmail service user; entrypoint.sh
+# handles privilege drops and tor modes accordingly.
+USER debian-onionmail
 
 EXPOSE 25 110 80 18000 18001
 

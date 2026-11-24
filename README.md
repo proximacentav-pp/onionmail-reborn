@@ -47,6 +47,38 @@ Docker-сборка OnionMail 1.12 с улучшенными веб-интерф
 - для просмотра команд: `om` или `om help`
 - оригинальные команды из OnionMail сохранены
 
+## Сборка .deb для Debian
+
+Кроме Docker-образа из исходников можно собрать обычный Debian-пакет. Команда
+собирает `om`, `om-front`, `om-voucher`, добавляет ресурсы и упаковывает их
+вместе с оригинальным OnionMail 1.12 из `onionmail_1.12.0-1_all.deb`:
+
+```bash
+make deb
+# или: ./scripts/build-deb.sh
+```
+
+Готовый пакет и контрольная сумма появляются в корне репозитория:
+
+```text
+onionmail-reborn_1.12.0+reborn0.6-1_amd64.deb
+onionmail-reborn_1.12.0+reborn0.6-1_amd64.deb.sha256
+```
+
+Версию можно переопределить: `REBORN_VERSION=0.7 make deb`,
+`DEB_VERSION=1.12.0+reborn0.7-1 make deb`.
+
+Установка на Debian:
+
+```bash
+sudo apt install ./onionmail-reborn_1.12.0+reborn0.6-1_amd64.deb
+sudo om setup
+sudo systemctl status onionmail onionmail-front
+```
+
+`make` без цели равнозначен `make deb`; `make bin` собирает только бинарники
+в `build/bin`, `make test` запускает тесты, `make clean` очищает артефакты.
+
 ## Быстрый старт
 
 ```bash
@@ -142,6 +174,9 @@ placeholder-адрес; наружу он не публикуется.
 
 ``` structure
 Dockerfile                    сборка образа и бинарных файлов go
+Makefile                      цели bin/deb/test/clean
+scripts/build-deb.sh          сборка Debian-пакета onionmail-reborn
+packaging/                    systemd-юнит и настройки front для .deb
 docker-compose.yml            запуск контейнера
 entrypoint.sh                 инициализация OnionMail, Tor, политик и front
 cmd/om/                       CLI: setup, status, version, check, ap, voucher
@@ -155,7 +190,8 @@ languages.json                переводы интерфейса
 theme/                        локальные изображения облаков и иконки тем
 front.py                      Python front (не используется Docker-сборкой)
 host_tor_setup.sh             публикация hidden service на хосте
-onionmail_*.deb*              пакет OnionMail и контрольная сумма
+onionmail_*.deb*              оригинальный пакет OnionMail и контрольная сумма
+onionmail-reborn_*.deb*       собранный пакет OnionMail Reborn и контрольная сумма
 .env.example                  шаблон конфигурации
 ```
 

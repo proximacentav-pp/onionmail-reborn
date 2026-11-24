@@ -349,10 +349,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.sendHTML(w, r, 413, s.smallPage(ctx, ctx.t("Request too large"), ctx.t("The submitted form exceeds the allowed size.")), nil)
 			return
 		}
-		if path != "/logon.html" && path != "/web/login" && !sameOrigin(r) {
-			s.logf("cross-origin POST rejected: %s", path)
-			s.sendHTML(w, r, 403, s.smallPage(ctx, ctx.t("Access denied"), ctx.t("Cross-origin request rejected.")), nil)
-			return
+		if path != "/logon.html" && path != "/web/login" {
+			ok := sameOrigin(r)
+			if path == "/admin" || strings.HasPrefix(path, "/admin/") {
+				ok = sameOriginStrict(r)
+			}
+			if !ok {
+				s.logf("cross-origin POST rejected: %s", path)
+				s.sendHTML(w, r, 403, s.smallPage(ctx, ctx.t("Access denied"), ctx.t("Cross-origin request rejected.")), nil)
+				return
+			}
 		}
 		if s.adminHidden() && (path == "/logon.html" || strings.HasPrefix(path, "/admin")) {
 			s.sendHTML(w, r, 404, "<h1>404</h1>", nil)
@@ -371,6 +377,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.registerPost(ctx, w, r)
 		case path == "/admin/storage.html":
 			s.adminDashboard(ctx, w, r)
+		case path == "/admin" || path == "/admin/" || path == "/admin/index.html" || strings.HasPrefix(path, "/admin/"):
+			s.sendHTML(w, r, 405, s.smallPage(ctx, ctx.t("Access denied"), ctx.t("This admin action is not available.")), nil)
 		case path == "/logon.html":
 			s.logonProxy(ctx, w, r)
 		case strings.HasPrefix(path, "/web/"):
@@ -508,6 +516,14 @@ func (s *Server) readBody(r *http.Request, limit int64) []byte {
 }
 
 func sameOrigin(r *http.Request) bool {
+	return sameOriginHeaders(r, true)
+}
+
+func sameOriginStrict(r *http.Request) bool {
+	return sameOriginHeaders(r, false)
+}
+
+func sameOriginHeaders(r *http.Request, allowMissing bool) bool {
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
 		u, err := url.Parse(origin)
 		return err == nil && strings.EqualFold(u.Host, r.Host)
@@ -516,7 +532,7 @@ func sameOrigin(r *http.Request) bool {
 		u, err := url.Parse(ref)
 		return err == nil && strings.EqualFold(u.Host, r.Host)
 	}
-	return true
+	return allowMissing
 }
 
 func (s *Server) form(r *http.Request) map[string][]string {

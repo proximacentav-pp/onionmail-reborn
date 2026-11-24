@@ -20,7 +20,8 @@ ONION_ADDRESS="${ONION_ADDRESS:-}"
 CAPTCHA_DISABLE="${CAPTCHA_DISABLE:-no}"
 DEFAULT_THEME="${DEFAULT_THEME:-light}"
 WWWROOT="/var/lib/onionmail/wwwroot"
-TOR_LOG="/var/log/onionmail/tor.log"
+TOR_LOG_TGT="/var/log/onionmail/tor.log"
+IS_ROOT=0; [ "$(id -u)" = 0 ] && IS_ROOT=1
 
 log() { echo "[onionmail] $*"; }
 
@@ -44,22 +45,57 @@ local_onion() {
   printf '%s' "$o"
 }
 
-start_local_socks() {
-  mkdir -p /var/lib/tor /run/tor
-  chown -R debian-tor:debian-tor /var/lib/tor /run/tor 2>/dev/null || true
-  chmod 700 /var/lib/tor
-  cat > /etc/tor/torrc <<EOF
-User debian-tor
-SocksPort 127.0.0.1:${TOR_PORT}
-DataDirectory /var/lib/tor
-Log notice file ${TOR_LOG}
-EOF
+start_tor_daemon() {
+  if [ "$IS_ROOT" = 1 ]; then
+    service tor start >/dev/null 2>&1 || su -s /bin/sh debian-tor -c "tor -f /etc/tor/torrc" >/dev/null 2>&1 &
+  else
+    tor -f "$TORRC" >/dev/null 2>&1 &
+  fi
+}
+
+stop_tor_daemon() {
+  if [ "$IS_ROOT" = 1 ]; then
+    service tor stop >/dev/null 2>&1 || true
+  else
+    pkill -f "^tor -f ${TORRC}" 2>/dev/null || true
+  fi
+}
+
+tor_init() {
+  if [ "$IS_ROOT" = 1 ]; then
+    TORRC="/etc/tor/torrc"
+    TOR_DATA_DIR="/var/lib/tor"
+    mkdir -p /var/lib/tor /run/tor 2>/dev/null || true
+    chown -R debian-tor:debian-tor /var/lib/tor /run/tor 2>/dev/null || true
+    chmod 700 /var/lib/tor
+  else
+    TORRC="/var/lib/onionmail/tor-data/torrc"
+    TOR_DATA_DIR="/var/lib/onionmail/tor-data"
+    mkdir -p "$TOR_DATA_DIR" 2>/dev/null || true
+  fi
   chgrp debian-tor /var/log/onionmail 2>/dev/null || true
   chmod 750 /var/log/onionmail 2>/dev/null || true
   touch "$TOR_LOG"
   chown debian-tor:debian-tor "$TOR_LOG" 2>/dev/null || true
-  chmod 640 "$TOR_LOG"
-  service tor start >/dev/null 2>&1 || su -s /bin/sh debian-tor -c "tor -f /etc/tor/torrc" >/dev/null 2>&1 &
+  chmod 640 "$TOR_LOG" 2>/dev/null || true
+}
+
+start_local_socks() {
+  tor_init
+  if [ "$IS_ROOT" = 1 ]; then
+    cat > "$TORRC" <<EOF
+User debian-tor
+EOF
+  else
+    cat > "$TORRC" <<EOF
+EOF
+  fi
+  cat >> "$TORRC" <<EOF
+SocksPort 127.0.0.1:${TOR_PORT}
+DataDirectory ${TOR_DATA_DIR}
+Log notice file ${TOR_LOG}
+EOF
+  start_tor_daemon
   local_tor_up=0
   for _ in $(seq 1 30); do
     if timeout 1 bash -c "exec 3<>/dev/tcp/${TOR_IP}/${TOR_PORT}" 2>/dev/null; then
@@ -93,7 +129,7 @@ restore_seed /opt/seed/etc-onionmail /etc/onionmail
 restore_seed /opt/seed/var-lib-onionmail /var/lib/onionmail
 restore_seed /opt/seed/var-onionmail /var/onionmail
 
-mkdir -p /var/log/onionmail
+mkdir -p /var/log/onionmail 2>/dev/null || true
 
 if [ -f /etc/onionmail/om.json ] && [ -x /usr/local/bin/om ]; then
   while IFS= read -r -d '' key && IFS= read -r -d '' val; do
@@ -119,6 +155,13 @@ fi
 export LANG="${LOCALE:-${LANG:-C.UTF-8}}"
 
 HS_DIR="/var/lib/onionmail/HiddenServiceDir-1-${NICK}"
+# Non-root runs may lack write access to the system tor log location.
+if [ "$IS_ROOT" = 1 ]; then
+  TOR_LOG="$TOR_LOG_TGT"
+else
+  TOR_LOG="/var/lib/onionmail/tor.log"
+  touch "$TOR_LOG_TGT" 2>/dev/null && TOR_LOG="$TOR_LOG_TGT" || true
+fi
 MAILDIR="/var/onionmail/${NICK}"
 SERVERS_CONF="/etc/onionmail/servers.d/1-${NICK}.conf"
 
@@ -152,19 +195,38 @@ if [ "$TOR_MODE" = "external" ]; then
     log "using host tor SOCKS at ${TOR_IP}:${TOR_PORT}"
   fi
 elif [ "$TOR_MODE" = "internal" ]; then
-  mkdir -p /var/lib/tor /run/tor
-  chown -R debian-tor:debian-tor /var/lib/tor /run/tor 2>/dev/null || true
-  chmod 700 /var/lib/tor
+  tor_init
 
   log "configuring internal tor (hidden service)"
   if [ -f /etc/onionmail/om.json ] && [ -x /usr/local/bin/om ]; then
-    /usr/local/bin/om __torrc
+    if [ "$IS_ROOT" = 1 ]; then
+      /usr/local/bin/om __torrc
+    else
+      TOR_PORT=19050
+      cat > "$TORRC" <<EOF
+SocksPort 127.0.0.1:${TOR_PORT}
+DataDirectory ${TOR_DATA_DIR}
+Log notice file ${TOR_LOG}
+HiddenServiceDir ${HS_DIR}
+HiddenServiceVersion 3
+HiddenServicePort 25 127.0.0.1:${SMTP_PORT}
+HiddenServicePort 110 127.0.0.1:${POP3_PORT}
+HiddenServicePort 80 127.0.0.1:${WEB_PORT}
+EOF
+    fi
   else
     TOR_PORT=19050
-    cat > /etc/tor/torrc <<EOF
+    if [ "$IS_ROOT" = 1 ]; then
+      cat > /etc/tor/torrc <<EOF
 User debian-tor
+EOF
+    else
+      cat > "$TORRC" <<EOF
+EOF
+    fi
+    cat >> "$TORRC" <<EOF
 SocksPort 127.0.0.1:${TOR_PORT}
-DataDirectory /var/lib/tor
+DataDirectory ${TOR_DATA_DIR}
 Log notice file ${TOR_LOG}
 HiddenServiceDir ${HS_DIR}
 HiddenServiceVersion 3
@@ -174,18 +236,13 @@ HiddenServicePort 80 127.0.0.1:${WEB_PORT}
 EOF
   fi
 
-  mkdir -p "$HS_DIR"
-  chown -R debian-tor:debian-tor "$HS_DIR"
-  chmod 700 "$HS_DIR"
+  mkdir -p "$HS_DIR" 2>/dev/null || true
+  chown -R debian-tor:debian-tor "$HS_DIR" 2>/dev/null || true
+  chmod 700 "$HS_DIR" 2>/dev/null || true
+  # HiddenServiceDir must be writable by the user running tor (tor_init's owner
+  # in the non-root case is debian-onionmail); chown only for root runs above.
 
-  chgrp debian-tor /var/log/onionmail
-  chmod 750 /var/log/onionmail
-  touch "$TOR_LOG"
-  chown debian-tor:debian-tor "$TOR_LOG"
-  chmod 640 "$TOR_LOG"
-
-  log "starting tor"
-  service tor start >/dev/null 2>&1 || su -s /bin/sh debian-tor -c "tor -f /etc/tor/torrc" >/dev/null 2>&1 &
+  start_tor_daemon
 
   log "waiting for the .onion address (first start can take a few minutes)"
   for _ in $(seq 1 180); do
@@ -234,7 +291,7 @@ if [ "${TOR_LOCAL_FALLBACK:-0}" = "1" ]; then
   TOR_PORT=19050
   SKIP_TOR=1
   ONION="$(local_onion)"
-  service tor stop >/dev/null 2>&1 || true
+  stop_tor_daemon
   log "falling back to local SOCKS-only Tor on ${TOR_IP}:${TOR_PORT} (no onion)"
   if ! start_local_socks; then
     tor_error "local tor SOCKS ${TOR_IP}:${TOR_PORT} is not reachable"
@@ -256,12 +313,12 @@ if [ ! -f "${MAILDIR}/server.bin" ]; then
 
   rm -rf "$MAILDIR"
   mkdir -p "$MAILDIR"
-  chown debian-onionmail:debian-onionmail "$MAILDIR"
+  chown debian-onionmail:debian-onionmail "$MAILDIR" 2>/dev/null || true
 
   # Fresh master passphrase and root password for this deployment.
   head -c 200 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-84 \
     > /etc/onionmail/bootToken
-  chown debian-onionmail:debian-onionmail /etc/onionmail/bootToken
+  chown debian-onionmail:debian-onionmail /etc/onionmail/bootToken 2>/dev/null || true
   chmod 600 /etc/onionmail/bootToken
   BOOT="$(cat /etc/onionmail/bootToken)"
   ROOTPASS="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
@@ -302,8 +359,16 @@ if [ ! -f "${MAILDIR}/server.bin" ]; then
       -e "s#__MAILDIR__#$(escape_sed "$MAILDIR")#g" \
       /etc/onionmail/setupkit/servers.conf > "$SERVERS_CONF"
 
+  run_as_om() {
+    if [ "$IS_ROOT" = 1 ]; then
+      su debian-onionmail -c "$*"
+    else
+      eval "$*"
+    fi
+  }
+
   printf '%s\n%s\n' "$SYSOP_SMTP_PASS" "$SYSOP_POP3_PASS" | \
-    su debian-onionmail -c "/bin/onionmail -f /etc/onionmail/config.conf -ndk -sp -p '${BOOT}' --gen-servers"
+    run_as_om "/bin/onionmail -f /etc/onionmail/config.conf -ndk -sp -p '${BOOT}' --gen-servers"
 
   if [ ! -f "${MAILDIR}/server.bin" ]; then
     log "FATAL: server generation failed; see /var/log/onionmail/server-gen.log"
@@ -380,7 +445,9 @@ chown debian-onionmail:debian-onionmail "$REGISTRY_KEY" 2>/dev/null || true
 chmod 600 "$REGISTRY_KEY"
 
 if [ "$SSH_CTRL_ENABLED" = "1" ]; then
-  if [ -f /etc/onionmail/ssh/sshd.conf ] && [ -x /usr/sbin/sshd ]; then
+  if [ "$IS_ROOT" != 1 ]; then
+    log "ERROR: encrypted control port requires root; run container without restrictions or disable CONTROL_SSH_ENABLED"
+  elif [ -f /etc/onionmail/ssh/sshd.conf ] && [ -x /usr/sbin/sshd ]; then
     mkdir -p /run/sshd
     SSHD_CHECK="$(mktemp)"
     if /usr/sbin/sshd -t -f /etc/onionmail/ssh/sshd.conf 2>"$SSHD_CHECK"; then
@@ -397,7 +464,11 @@ if [ "$SSH_CTRL_ENABLED" = "1" ]; then
 fi
 
 log "starting OnionMail server"
-su debian-onionmail -c "/bin/onionmail -M:server" &
+if [ "$IS_ROOT" = 1 ]; then
+  su debian-onionmail -c "/bin/onionmail -M:server" &
+else
+  /bin/onionmail -M:server &
+fi
 OM_PID=$!
 
 if [ "$SKIP_TOR" = "1" ]; then
@@ -462,14 +533,18 @@ fi
 log "starting the front on ${WEB_BIND}:${WEB_PORT} (onion port 80)"
 NICK_SH=${NICK//\'/\'\\\'\'}
 DISPLAY_SH=${DISPLAY_NAME//\'/\'\\\'\'}
-su debian-onionmail -c "env ONIONMAIL_NICK='${NICK_SH}' ONIONMAIL_DISPLAY_NAME='${DISPLAY_SH}' ONIONMAIL_THEME='${DEFAULT_THEME}' WEB_BIND='${WEB_BIND}' WEB_PORT='${WEB_PORT}' /usr/local/bin/om-front" &
+if [ "$IS_ROOT" = 1 ]; then
+  su debian-onionmail -c "env ONIONMAIL_NICK='${NICK_SH}' ONIONMAIL_DISPLAY_NAME='${DISPLAY_SH}' ONIONMAIL_THEME='${DEFAULT_THEME}' WEB_BIND='${WEB_BIND}' WEB_PORT='${WEB_PORT}' /usr/local/bin/om-front" &
+else
+  env ONIONMAIL_NICK="${NICK_SH}" ONIONMAIL_DISPLAY_NAME="${DISPLAY_SH}" ONIONMAIL_THEME="${DEFAULT_THEME}" WEB_BIND="${WEB_BIND}" WEB_PORT="${WEB_PORT}" /usr/local/bin/om-front &
+fi
 FRONT_PID=$!
 
 cleanup() {
   log "shutting down"
   kill "${FRONT_PID:-}" "${OM_PID:-}" 2>/dev/null || true
   if [ "$USE_HOST_TOR" != "1" ]; then
-    service tor stop >/dev/null 2>&1 || true
+    stop_tor_daemon
   fi
 }
 trap cleanup TERM INT
