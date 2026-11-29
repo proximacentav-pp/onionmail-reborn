@@ -817,12 +817,22 @@ func dialSMTPAny(user, pass string) (*smtpConn, string, error) {
 
 var wordDecoder = &mime.WordDecoder{CharsetReader: charsetReader}
 
+// cp1252High maps bytes 0x80-0x9F to their Windows-1252 code points.
+// Unassigned CP1252 positions (0x81, 0x8D, 0x8F, 0x90, 0x9D) map to the
+// corresponding C1 control character, matching what Windows does.
+var cp1252High = [32]rune{
+	0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+	0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+	0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+	0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+}
+
 func charsetReader(charset string, input io.Reader) (io.Reader, error) {
 	cs := strings.ToLower(strings.TrimSpace(charset))
 	switch cs {
 	case "utf-8", "utf8", "us-ascii", "ascii", "":
 		return input, nil
-	case "iso-8859-1", "latin1", "latin-1", "windows-1252", "cp1252":
+	case "iso-8859-1", "latin1", "latin-1":
 		b, err := io.ReadAll(input)
 		if err != nil {
 			return nil, err
@@ -830,6 +840,20 @@ func charsetReader(charset string, input io.Reader) (io.Reader, error) {
 		r := make([]rune, len(b))
 		for i, c := range b {
 			r[i] = rune(c)
+		}
+		return strings.NewReader(string(r)), nil
+	case "windows-1252", "cp1252":
+		b, err := io.ReadAll(input)
+		if err != nil {
+			return nil, err
+		}
+		r := make([]rune, len(b))
+		for i, c := range b {
+			if c >= 0x80 && c <= 0x9F {
+				r[i] = cp1252High[c-0x80]
+			} else {
+				r[i] = rune(c)
+			}
 		}
 		return strings.NewReader(string(r)), nil
 	}
