@@ -90,3 +90,29 @@ func TestRegisterPostStoresWebmailBlock(t *testing.T) {
 		t.Fatalf("pop3 credential = %q", got)
 	}
 }
+
+func TestCharsetReaderCP1252(t *testing.T) {
+	// 0x80 = euro sign, 0x93/0x94 = curly quotes, 0x96 = en dash,
+	// 0x41 = plain ASCII; latin1 would decode these incorrectly.
+	in := "\x80\x93hi\x94\x96A"
+	r, err := charsetReader("windows-1252", strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); got != "\u20AC\u201Chi\u201D\u2013A" {
+		t.Fatalf("cp1252 decode = %q, want %q", got, "\u20AC\u201Chi\u201D\u2013A")
+	}
+	// latin1 must keep the old byte-wise behaviour.
+	r, err = charsetReader("iso-8859-1", strings.NewReader("\x80A"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = io.ReadAll(r)
+	if got := string(b); got != "\u0080A" {
+		t.Fatalf("latin1 decode = %q", got)
+	}
+}
