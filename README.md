@@ -1,7 +1,7 @@
 # OnionMail Reborn
 
 Docker-сборка OnionMail 1.12 с улучшенными веб-интерфейсом, админ-панелью,
-многоязычным интерфейсом. Версия CLI: beta 0.6.
+многоязычным интерфейсом. Версия CLI: beta 0.6-4 (см. [CHANGELOG.md](CHANGELOG.md)).
 С лицензией GPL-3.0 (см. `LICENSE` и `NOTICE`).
 
 ## Возможности
@@ -22,7 +22,7 @@ Docker-сборка OnionMail 1.12 с улучшенными веб-интерф
   Файл с хоста можно заранее скопировать:
   `docker cp logo.png onionmail:/tmp/logo.png`.
 - ПортКонтроля (`om setup` → `8. ControlPort`): включение/выключение,
-  , пароль root (S — показать/скрыть), логин (тот же ONIONMAIL_NICK)
+  пароль root (S — показать/скрыть), логин (тот же ONIONMAIL_NICK)
   и встроенный telnet-клиент (`Ctrl+A` — помощь, `Ctrl+]` — выход).
 - Шифрованный ПортКонтроля (SSH-тунель) ; SSH слушает только `127.0.0.1`. Кнопка
   `Подключиться по telnet шиф.` поднимает SSH-туннель, кнопка
@@ -39,11 +39,15 @@ Docker-сборка OnionMail 1.12 с улучшенными веб-интерф
   но остаётся сохранённым для обратного переключения. Встроенный клиент
   всегда использует внутренний ключ. Ключи применяются без перезапуска,
   смена типа авторизации/порта/пользователя — после рестарта. Поддерживаются
-  ed25519, RSA2048/3072/4096 и ECDSA P-256/P-384/P-521;
-  ECDSA-secp256k1/P-192/Curve224  Ручное подключение:
+  ed25519, RSA2048/3072/4096 и ECDSA P-256/P-384/P-521
+  (ECDSA-secp256k1, P-192 и Curve224 не поддерживаются). Ручное подключение:
   `ssh -p 9011 -N -L 19010:127.0.0.1:9010 om@127.0.0.1`, затем
   `telnet 127.0.0.1 19010`. Из CLI: `om controlport connect` (обычный
-  telnet-клиент) 
+  telnet-клиент).
+
+  > **Важно:** в Docker-контейнере SSH-ПортКонтроль недоступен — контейнер
+  > работает от непривилегированного пользователя. Функция рассчитана на
+  > установку через `.deb`-пакет на хосте.
 - для просмотра команд: `om` или `om help`
 - оригинальные команды из OnionMail сохранены
 
@@ -61,9 +65,12 @@ make deb
 Готовый пакет и контрольная сумма появляются в корне репозитория:
 
 ```text
-onionmail-reborn_1.12.0+reborn0.6-1_amd64.deb
-onionmail-reborn_1.12.0+reborn0.6-1_amd64.deb.sha256
+onionmail-reborn_<версия>_amd64.deb
+onionmail-reborn_<версия>_amd64.deb.sha256
 ```
+
+Для публикации выпусков используйте GitHub Releases: готовые `.deb` и
+скриншоты не следует коммитить в git напрямую — они раздувают историю.
 
 Версию можно переопределить: `REBORN_VERSION=0.7 make deb`,
 `DEB_VERSION=1.12.0+reborn0.7-1 make deb`.
@@ -102,7 +109,8 @@ docker compose up -d
 
 ```bash
 docker compose ps
-curl -fsS http://127.0.0.1:18000/healthz
+curl -fsS http://127.0.0.1:18000/healthz          # короткая проверка front
+curl -fsS http://127.0.0.1:18000/healthz/full    # JSON: ядро, onion, uptime
 ```
 
 Для публикации hidden service на хосте (рекомендуется) запустите:
@@ -146,11 +154,15 @@ placeholder-адрес; наружу он не публикуется.
 
 | Переменная | Назначение |
 |---|---|
-| `ONIONMAIL_NICK` | Внутреннее имя сервера, по умолчанию |
+| `ONIONMAIL_NICK` | Внутреннее имя сервера (по умолчанию `onionmail`) |
 | `ONIONMAIL_DISPLAY_NAME` | Отображаемое имя сервера |
 | `ONION_ADDRESS` | Адрес.onion (обязателен при USE_HOST_TOR=1) |
 | `USE_HOST_TOR` | 1 — использовать Tor хоста, 0 — Tor внутри контейнера (по умолчанию 0) |
+| `TOR_MODE` | `external` / `internal` / `off`; если не задан, выводится из `USE_HOST_TOR`. `off` — локальный режим без onion |
 | `TOR_IP`, `TOR_PORT` | SOCKS-прокси Tor |
+| `WEB_BIND` | Адрес, который слушает front (по умолчанию `127.0.0.1`) |
+| `WEB_PORT` | Порт front (по умолчанию `18000`) |
+| `DEFAULT_THEME` | Тема по умолчанию: `light` или `dark` |
 | `SYSOP_SMTP_PASSWORD`, `SYSOP_POP3_PASSWORD` | Необязательные пароли sysop при первичной генерации |
 | `CAPTCHA_DISABLE` | yes не рекомендуется; обычно CAPTCHA включена |
 
@@ -172,7 +184,7 @@ placeholder-адрес; наружу он не публикуется.
 
 ## Структура
 
-``` structure
+```
 Dockerfile                    сборка образа и бинарных файлов go
 Makefile                      цели bin/deb/test/clean
 scripts/build-deb.sh          сборка Debian-пакета onionmail-reborn
@@ -193,6 +205,9 @@ host_tor_setup.sh             публикация hidden service на хост�
 onionmail_*.deb*              оригинальный пакет OnionMail и контрольная сумма
 onionmail-reborn_*.deb*       собранный пакет OnionMail Reborn и контрольная сумма
 .env.example                  шаблон конфигурации
+AGENT.md                      памятка для ИИ-агентов, работающих с репозиторием
+CHANGELOG.md                  история изменений
+.github/workflows/ci.yml      CI: go vet/test и сборка Docker-образа
 ```
 
 ## Примечания
