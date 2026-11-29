@@ -2,6 +2,7 @@ package front
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,12 +14,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"onionmail/internal/olang"
@@ -31,7 +34,12 @@ const (
 	CookieName  = "omweb"
 	ExitDomain  = "onionmail.info"
 	SessionTTL  = 3600
-	MaxBody     = 200_000
+	// MaxBody caps the rendered message body shown in the webmail UI.
+	MaxBody = 200_000
+	// MaxFormBody caps ordinary POST forms accepted by the front.
+	MaxFormBody = 320_000
+	// MaxProxyBody caps bodies proxied verbatim to the upstream server.
+	MaxProxyBody = 10_000_000
 )
 
 type Server struct {
@@ -219,7 +227,20 @@ func (s *Server) Serve() error {
 		WriteTimeout:      300 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	return srv.ListenAndServe()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		s.logf("shutting down the front on signal")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		return nil
+	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -252,6 +273,24 @@ func (w *statusWriter) statusCode() int {
 		return 200
 	}
 	return w.code
+}
+
+func (s *Server) healthzFull(w http.ResponseWriter, r *http.Request) {
+	coreUp := false
+	if c, err := net.DialTimeout("tcp", net.JoinHostPort(omcore.ControlUpstreamIP, strconv.Itoa(omcore.ControlPort())), 2*time.Second); err == nil {
+		coreUp = true
+		_ = c.Close()
+	}
+	out := map[string]any{
+		"ok":      true,
+		"core_up": coreUp,
+		"onion":   s.Onion,
+		"admin":   s.adminVisible(),
+		"uptime":  fmtUptime(processUptime()),
+		"time":    time.Now().UTC().Format(time.RFC3339),
+	}
+	b, _ := json.Marshal(out)
+	s.sendBytes(w, r, 200, b, "application/json", nil)
 }
 
 func (s *Server) recordHTTP(path string, code int) {
@@ -315,6 +354,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		case path == "/healthz":
 			s.sendBytes(w, r, 200, []byte("ok"), "text/plain", nil)
 			return
+		case path == "/healthz/full":
+			s.healthzFull(w, r)
+			return
 		}
 		if s.adminHidden() && (path == "/logon.html" || strings.HasPrefix(path, "/admin")) {
 			s.sendHTML(w, r, 404, "<h1>404</h1>", nil)
@@ -345,7 +387,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.proxy(ctx, w, r)
 		}
 	case http.MethodPost:
-		if path != "/web/send" && r.ContentLength > 320_000 {
+		if path != "/web/send" && r.ContentLength > MaxFormBody {
 			s.sendHTML(w, r, 413, s.smallPage(ctx, ctx.t("Request too large"), ctx.t("The submitted form exceeds the allowed size.")), nil)
 			return
 		}
@@ -505,7 +547,7 @@ func (s *Server) serveThemeAsset(ctx *reqCtx, w http.ResponseWriter, r *http.Req
 
 func (s *Server) readBody(r *http.Request, limit int64) []byte {
 	if limit <= 0 {
-		limit = 300_000
+		limit = MaxFormBody
 	}
 	lr := io.LimitReader(r.Body, limit+1)
 	data, _ := io.ReadAll(lr)
@@ -536,7 +578,7 @@ func sameOriginHeaders(r *http.Request, allowMissing bool) bool {
 }
 
 func (s *Server) form(r *http.Request) map[string][]string {
-	raw := s.readBody(r, 300_000)
+	raw := s.readBody(r, MaxFormBody)
 	v, err := urlParseQuery(string(raw))
 	if err != nil {
 		return map[string][]string{}
@@ -659,6 +701,9 @@ func (s *Server) fetchUpstream(r *http.Request, body []byte, path, method string
 	if r.Host != "" {
 		req.Host = r.Host
 	}
+	if clientIP, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		req.Header.Set("X-Forwarded-For", clientIP)
+	}
 	skip := map[string]bool{"connection": true, "keep-alive": true, "proxy-authenticate": true, "proxy-authorization": true, "te": true, "trailers": true, "transfer-encoding": true, "upgrade": true, "accept-encoding": true, "content-length": true}
 	for k, vals := range r.Header {
 		if skip[strings.ToLower(k)] {
@@ -719,12 +764,12 @@ func (s *Server) relay(ctx *reqCtx, w http.ResponseWriter, r *http.Request, stat
 
 func (s *Server) proxy(ctx *reqCtx, w http.ResponseWriter, r *http.Request) {
 	var body []byte
-	if r.ContentLength > 10_000_000 {
+	if r.ContentLength > MaxProxyBody {
 		s.sendHTML(w, r, 413, s.smallPage(ctx, ctx.t("Request too large"), ctx.t("The request body exceeds the allowed size.")), nil)
 		return
 	}
 	if r.ContentLength > 0 {
-		body = s.readBody(r, 10_000_000)
+		body = s.readBody(r, MaxProxyBody)
 	}
 	status, headers, data, err := s.fetchUpstream(r, body, "", "")
 	if err != nil {
@@ -937,7 +982,7 @@ func (s *Server) clientID(w http.ResponseWriter, r *http.Request) string {
 }
 
 func (s *Server) logonProxy(ctx *reqCtx, w http.ResponseWriter, r *http.Request) {
-	body := s.readBody(r, 300_000)
+	body := s.readBody(r, MaxFormBody)
 	fields, _ := parseQuery(string(body))
 	user := strings.ToLower(strings.TrimSpace(firstVal(fields, "om-lo")))
 	clientKey, accountKey := loginKeys(user, s.clientID(w, r), requestSource(r))
