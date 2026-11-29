@@ -1,0 +1,9 @@
+package front
+
+func tabTest() {
+	x := 1
+	_ = x
+	if x > 0 {
+		x = 2
+	}
+}
