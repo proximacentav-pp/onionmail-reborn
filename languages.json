@@ -324,7 +324,7 @@
     },
     "Relay mode": {
       "ru": "Relay-режим",
-      "de": "Relay-Modус",
+      "de": "Relay-Modus",
       "fr": "Mode relais",
       "en": "Relay mode",
       "es": "Modo relay"
@@ -401,7 +401,7 @@
     },
     "Debug mode": {
       "ru": "Режим отладки",
-      "de": "Debug-Modус",
+      "de": "Debug-Modus",
       "fr": "Mode débogage",
       "en": "Debug mode",
       "es": "Modo depuración"
@@ -492,7 +492,7 @@
     },
     "Tor mode": {
       "ru": "Режим Tor",
-      "de": "Tor-Modус",
+      "de": "Tor-Modus",
       "fr": "Mode Tor",
       "en": "Tor mode",
       "es": "Modo Tor"
@@ -1029,7 +1029,7 @@
     },
     "Run 'om restart' (or restart the container) to apply server settings.": {
       "ru": "Выполните 'om restart' (или перезапустите контейнер), чтобы применить настройки сервера.",
-      "de": "Führen Sie 'om restart' aus (или запустите контейнер заново), чтобы применить настройки сервера.",
+      "de": "Führen Sie 'om restart' aus (oder starten Sie den Container neu), um die Servereinstellungen anzuwenden.",
       "fr": "Exécutez 'om restart' (ou redémarrez le conteneur) pour appliquer les paramètres du serveur.",
       "en": "Run 'om restart' (or restart the container) to apply server settings.",
       "es": "Ejecute 'om restart' (o reinicie el contenedor) para aplicar los ajustes del servidor."
@@ -1600,7 +1600,7 @@
       "The Logon page and admin panel use the POP3 password; the SMTP password is only for sending mail.": "La página Logon y el panel de administración usan la contraseña POP3; la contraseña SMTP solo sirve para enviar correo.",
       "Required for a new mailbox; leave blank to keep the stored SMTP password.": "Obligatorio para un buzón nuevo; déjelo vacío para conservar la contraseña SMTP guardada.",
       "Enter the SMTP password for a new mailbox.": "Introduzca la contraseña SMTP para un buzón nuevo.",
-      "The SMTP and POP3 fields contain the same password. Enter the SMTP password separately; es distinta de la de POP3.": "Los campos SMTP y POP3 contienen la misma contraseña. Introduzca la contraseña SMTP por separado; es distinta de la de POP3.",
+      "The SMTP and POP3 fields contain the same password. Enter the SMTP password separately — it is different from the POP3 password.": "Los campos SMTP y POP3 contienen la misma contraseña. Introduzca la contraseña SMTP por separado; es distinta de la de POP3.",
       "Access denied": "Acceso denegado",
       "Block webmail sign-in (/web)": "Bloquear el acceso al correo web (/web)",
       "Webmail sign-in is disabled for this account.": "El acceso al correo web está deshabilitado para esta cuenta."
