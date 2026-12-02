@@ -445,7 +445,7 @@ func (u *UI) items() []item {
 	case 0:
 		return []item{{"Server name", "text", "server_name"}, {"Onion address", "text", "onion"}, {"Get from daemon", "action", "get_onion"}, {"Hidden name (NICK)", "text", "nick"}, {"Encoding (LANG)", "text", "locale"}, {"Relay mode", "bool", "relay"}, {"Save", "action", "save"}}
 	case 1:
-		return []item{{"Admin login", "text", "admin_login"}, {"Admin password", "pass", "admin_password"}, {"Admin panel", "bool", "admin_enabled"}, {"Admin CAPTCHA", "bool", "admin_captcha"}, {"Save", "action", "save"}}
+		return []item{{"Admin login (NICK)", "text", "admin_login"}, {"Admin password", "pass", "admin_password"}, {"Admin panel", "bool", "admin_enabled"}, {"Admin CAPTCHA", "bool", "admin_captcha"}, {"Save", "action", "save"}}
 	case 2:
 		return []item{{"Max messages in inbox", "int", "max_messages"}, {"Max message size (MB)", "int", "max_message_mb"}, {"Mailbox size (MB)", "int", "box_mb"}, {"Max mailing list size", "int", "max_ml"}, {"Max multi delivery addresses", "int", "max_rcpt"}, {"Max spam list size", "int", "max_spam"}, {"Debug mode", "bool", "debug"}, {"Delete read messages", "bool", "autodelete"}, {"EXIT/ENTER server", "bool", "exit"}, {"Log voucher codes", "bool", "logvoucher"}, {"Save", "action", "save"}}
 	case 3:
@@ -1055,7 +1055,8 @@ func (u *UI) setValue(it item, val string) {
 	st := u.st
 	key := it.key
 	switch key {
-	case "control_login":
+	case "control_login", "admin_login":
+		// The admin panel login and the ControlPort login are the server NICK.
 		st["nick"] = strings.ToLower(strings.TrimSpace(val))
 		return
 	case "control_port":
@@ -1175,7 +1176,7 @@ func (u *UI) handle(it item) {
 		case "save":
 			ok, errs := omcore.Save(u.st, u.section())
 			if ok {
-				u.setMsg(u.t("Saved.")+" "+u.t("Restart required for some settings."), true)
+				u.setMsg(u.t("Saved.")+" "+u.t("Run 'om restart' (or restart the container) to apply server settings."), true)
 			} else {
 				u.setMsg(u.t("Validation error")+": "+strings.Join(first(errs, 4), "; "), false)
 			}
