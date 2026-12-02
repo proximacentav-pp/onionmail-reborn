@@ -75,3 +75,10 @@
   `WEB_BIND` (коммит «Add configurable web bind for bridge networking»).
 - Локальный placeholder-onion адрес, когда Tor отключён (коммит
   «Generate local placeholder onion when Tor is disabled»).
+- Front продолжает работать, если ядро OnionMail не поднялось за отведённое
+  время (коммит «Keep front running when core startup times out»).
+
+## [reborn0.5 и ранее]
+
+- См. историю коммитов; первые релизы серии beta 0.5 — переработанный
+  веб-интерфейс, админ-панель, локализация на 5 языков, темы, ваучеры.
