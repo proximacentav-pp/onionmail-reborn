@@ -2,6 +2,11 @@ FROM golang:1.22-bookworm AS build
 
 WORKDIR /src
 COPY go.mod ./
+# Root package "onionmail" (guide.go + embedded guide.md) is imported by cmd/om,
+# so it must be present in the build stage or `go build ./cmd/om` fails with
+# "package onionmail is not in std".
+COPY guide.go ./
+COPY guide.md ./
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/om ./cmd/om \
