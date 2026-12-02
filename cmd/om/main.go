@@ -26,6 +26,9 @@ func main() {
 	case "-v", "--version", "version":
 		versionCmd()
 		return
+	case "guide":
+		// Informational: works without root too.
+		os.Exit(guideCmd(os.Args[2:]))
 	}
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "om: root privileges required (uid 0)")
@@ -33,12 +36,14 @@ func main() {
 	}
 	switch cmd {
 	case "-h", "--help", "help":
-		fmt.Println("Usage: om [setup|status|version|check|ap|controlport|voucher|skip-tor]")
+		fmt.Println("Usage: om [setup|status|version|check|ap|controlport|voucher|skip-tor|restart|guide]")
 		fmt.Println("  setup    interactive purple TUI")
 		fmt.Println("  status   show current state")
 		fmt.Println("  version  show om and OnionMail versions")
 		fmt.Println("  -v, --version  same as version")
 		fmt.Println("  check    validate configuration")
+		fmt.Println("  restart  restart OnionMail to apply saved settings (container restarts)")
+		fmt.Println("  guide    administrator guide: om guide [en|ru|de|fr|es]")
 		fmt.Println("  ap       admin panel:")
 		fmt.Println("           om ap disable|enable|hide|show|passwd|data")
 		fmt.Println("  controlport  local control port:")
@@ -87,6 +92,8 @@ func main() {
 		os.Exit(skipTorCmd(os.Args[2:]))
 	case "voucher":
 		os.Exit(voucherCmd(os.Args[2:]))
+	case "restart":
+		os.Exit(omcore.Restart())
 	case "setup", "":
 		st := omcore.LoadState()
 		b, err := olang.Load("")
