@@ -1927,11 +1927,21 @@ func Save(st State, section string) (bool, []string) {
 	if errs := Validate(st); len(errs) > 0 {
 		return false, errs
 	}
-	ApplyState(st, false)
+	// doMigrate=true so a changed NICK (admin login) is applied to the
+	// server config, maildir and hidden service paths right away instead
+	// of silently waiting for the next container start.
+	ApplyState(st, true)
 	if Bool(Obj(st, "control"), "ssh_enabled", false) {
 		if err := EnsureControlSSH(st); err != nil {
 			return false, []string{"encrypted control port: " + err.Error()}
 		}
+		// Start/reload sshd so the encrypted ControlPort works immediately;
+		// previously it only came up after a full container restart.
+		if err := StartControlSSH(); err != nil {
+			return false, []string{"encrypted control port: " + err.Error()}
+		}
+	} else {
+		StopControlSSH()
 	}
 	if section == "tor" {
 		if Str(Obj(st, "tor"), "mode") == "internal" {
