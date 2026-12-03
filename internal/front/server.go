@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -726,6 +727,43 @@ func (s *Server) fetchUpstream(r *http.Request, body []byte, path, method string
 	return resp.StatusCode, resp.Header, data, nil
 }
 
+// upstreamDialError reports whether err means the upstream backend could not
+// be reached at all (dial failure, typically "connection refused" while the
+// mail server is starting or restarting). In that case the request never
+// reached the server, so retrying it is safe — including POSTs.
+func upstreamDialError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if oe, ok := err.(*net.OpError); ok && oe.Op == "dial" {
+		return true
+	}
+	var oe *net.OpError
+	if errors.As(err, &oe) && oe.Op == "dial" {
+		return true
+	}
+	return false
+}
+
+// fetchUpstreamRetry wraps fetchUpstream with a short retry loop for dial
+// failures. Without it a request racing the server start (first boot,
+// `om restart`, a config change) returned 502 even though the server came
+// up a moment later.
+func (s *Server) fetchUpstreamRetry(r *http.Request, body []byte, path, method string) (int, http.Header, []byte, error) {
+	status, headers, data, err := s.fetchUpstream(r, body, path, method)
+	if err == nil || !upstreamDialError(err) {
+		return status, headers, data, err
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		time.Sleep(400 * time.Millisecond)
+		status, headers, data, err = s.fetchUpstream(r, body, path, method)
+		if err == nil || !upstreamDialError(err) {
+			break
+		}
+	}
+	return status, headers, data, err
+}
+
 func (s *Server) relay(ctx *reqCtx, w http.ResponseWriter, r *http.Request, status int, headers http.Header, data []byte) {
 	ctype := strings.ToLower(headers.Get("Content-Type"))
 	encoded := headers.Get("Content-Encoding") != ""
@@ -771,7 +809,7 @@ func (s *Server) proxy(ctx *reqCtx, w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength > 0 {
 		body = s.readBody(r, MaxProxyBody)
 	}
-	status, headers, data, err := s.fetchUpstream(r, body, "", "")
+	status, headers, data, err := s.fetchUpstreamRetry(r, body, "", "")
 	if err != nil {
 		s.logf("upstream error: %v", err)
 		s.sendHTML(w, r, 502, "<h1>502</h1><p>OnionMail HTTP is not reachable.</p>", nil)
@@ -995,7 +1033,7 @@ func (s *Server) logonProxy(ctx *reqCtx, w http.ResponseWriter, r *http.Request)
 	if user != "" {
 		time.Sleep(s.loginDelay(accountKey))
 	}
-	status, headers, data, err := s.fetchUpstream(r, body, "", http.MethodPost)
+	status, headers, data, err := s.fetchUpstreamRetry(r, body, "", http.MethodPost)
 	if err != nil {
 		s.logf("upstream error: %v", err)
 		s.sendHTML(w, r, 502, "<h1>502</h1><p>OnionMail HTTP is not reachable.</p>", nil)
