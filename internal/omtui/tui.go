@@ -443,7 +443,7 @@ func (u *UI) items() []item {
 	st := u.st
 	switch u.cat {
 	case 0:
-		return []item{{"Server name", "text", "server_name"}, {"Onion address", "text", "onion"}, {"Get from daemon", "action", "get_onion"}, {"Hidden name (NICK)", "text", "nick"}, {"Encoding (LANG)", "text", "locale"}, {"Relay mode", "bool", "relay"}, {"Save", "action", "save"}}
+		return []item{{"Environment (.env)", "action", "env_setup"}, {"Server name", "text", "server_name"}, {"Onion address", "text", "onion"}, {"Get from daemon", "action", "get_onion"}, {"Hidden name (NICK)", "text", "nick"}, {"Encoding (LANG)", "text", "locale"}, {"Relay mode", "bool", "relay"}, {"Save", "action", "save"}}
 	case 1:
 		return []item{{"Admin login (NICK)", "text", "admin_login"}, {"Admin password", "pass", "admin_password"}, {"Admin panel", "bool", "admin_enabled"}, {"Admin CAPTCHA", "bool", "admin_captcha"}, {"Save", "action", "save"}}
 	case 2:
@@ -788,6 +788,190 @@ func (u *UI) languageScreen() {
 		u.lang = codes[r]
 		_ = omcore.StateSave(u.st)
 	}
+}
+
+// RunEnvSetup shows the first-run environment (.env) setup screen. It is
+// opened by `om setup` only while the environment still has stock values
+// (see omcore.EnvIsDefault). "Save" persists the values, "Skip" opens the
+// regular setup menu without changing anything.
+func RunEnvSetup(st omcore.State, b *olang.Bundle) {
+	lang := omcore.StrDef(st, "lang", "ru")
+	if !b.HasLang(lang) {
+		lang = "en"
+	}
+	u := &UI{st: st, lang: lang, b: b, msgOK: true}
+	if !u.setupTerm() {
+		fmt.Fprintln(os.Stderr, "om setup: cannot configure the terminal")
+		return
+	}
+	defer u.restoreTerm()
+	u.envScreen()
+}
+
+type envField struct {
+	key    string // env variable name
+	label  string // translation key
+	value  string
+	secret bool
+	choice []string // fixed options when non-empty
+}
+
+func (u *UI) envFields() []envField {
+	st := u.st
+	tor := omcore.Obj(st, "tor")
+	mode := omcore.StrDef(tor, "mode", "")
+	if mode == "" {
+		if os.Getenv("USE_HOST_TOR") == "0" {
+			mode = "internal"
+		} else {
+			mode = "external"
+		}
+	}
+	onion := omcore.Str(st, "onion")
+	if onion == "" {
+		onion = os.Getenv("ONION_ADDRESS")
+	}
+	torIP := omcore.StrDef(tor, "ip", "")
+	if torIP == "" {
+		torIP = os.Getenv("TOR_IP")
+	}
+	if torIP == "" {
+		torIP = "127.0.0.1"
+	}
+	webBind := omcore.StrDef(st, "web_bind", "")
+	if webBind == "" {
+		webBind = os.Getenv("WEB_BIND")
+	}
+	if webBind == "" {
+		webBind = "127.0.0.1"
+	}
+	return []envField{
+		{key: "ONIONMAIL_NICK", label: "Hidden name (NICK)", value: omcore.StrDef(st, "nick", "onionmail")},
+		{key: "ONIONMAIL_DISPLAY_NAME", label: "Server name", value: omcore.StrDef(st, "server_name", "example")},
+		{key: "ONION_ADDRESS", label: "Onion address", value: onion},
+		{key: "TOR_MODE", label: "Tor mode", value: mode, choice: []string{"external", "internal", "off"}},
+		{key: "TOR_IP", label: "Tor SOCKS address (TOR_IP)", value: torIP},
+		{key: "TOR_PORT", label: "Tor SOCKS port (TOR_PORT)", value: fmt.Sprint(omcore.Int(tor, "port", 9050))},
+		{key: "WEB_BIND", label: "Web interface address (WEB_BIND)", value: webBind},
+		{key: "CAPTCHA_DISABLE", label: "Disable CAPTCHA (CAPTCHA_DISABLE)", value: omcore.CaptchaDisableValue(st), choice: []string{"no", "yes"}},
+		{key: "DEFAULT_THEME", label: "Default theme", value: omcore.StrDef(omcore.Obj(st, "design"), "theme", "light"), choice: []string{"light", "dark"}},
+		{key: "SYSOP_SMTP_PASSWORD", label: "Sysop SMTP password (optional)", value: omcore.Str(st, "sysop_smtp_password"), secret: true},
+		{key: "SYSOP_POP3_PASSWORD", label: "Sysop POP3 password (optional)", value: omcore.Str(st, "sysop_pop3_password"), secret: true},
+	}
+}
+
+func (u *UI) envScreen() {
+	fields := u.envFields()
+	sel := 0
+	for {
+		u.termSize()
+		u.clear()
+		u.paint(1, 1, ansiAccBold+pad("  "+u.t("Environment setup (.env)"), u.cols))
+		u.paint(2, 2, ansiAcc+trunc(u.t("Deployment parameters (saved to om.json and .env)"), u.cols-2))
+		avail := 0
+		for _, f := range fields {
+			if n := runeLen(u.t(f.label)); n > avail {
+				avail = n
+			}
+		}
+		if avail > 44 {
+			avail = 44
+		}
+		vis := u.rows - 7
+		if vis < 1 {
+			vis = 1
+		}
+		if sel >= u.scroll+vis {
+			u.scroll = sel - vis + 1
+		}
+		if sel < u.scroll {
+			u.scroll = sel
+		}
+		for i := u.scroll; i < len(fields) && i < u.scroll+vis; i++ {
+			f := fields[i]
+			label := u.t(f.label)
+			val := f.value
+			if f.secret && val != "" {
+				val = strings.Repeat("*", min(20, len(val)))
+			}
+			if val == "" {
+				val = "-"
+			}
+			y := 4 + (i - u.scroll)
+			if i == sel {
+				u.paint(y, 2, ansiSel+"  "+pad("<"+label+">", avail+2)+"  "+val+"\x1b[0m")
+			} else {
+				u.paint(y, 2, "  "+pad(label, avail)+"  "+val)
+			}
+		}
+		by := u.rows - 2
+		u.paint(by, 1, ansiAccBold+pad("  [S] "+u.t("Save")+"    [Q] "+u.t("Skip"), u.cols))
+		hint := "  ↑↓/Tab  Enter " + u.t("Edit")
+		u.paint(by+1, 1, ansiAcc+hint)
+		if u.msg != "" {
+			if u.msgOK {
+				u.paint(by+1, runeLen(hint)+3, ansiOK+trunc(u.msg, u.cols-runeLen(hint)-4))
+			} else {
+				u.paint(by+1, runeLen(hint)+3, ansiErr+trunc(u.msg, u.cols-runeLen(hint)-4))
+			}
+		}
+		fmt.Print("\x1b[0m")
+		k := u.readKey()
+		switch {
+		case k == "esc" || k == "text:q" || k == "text:Q":
+			u.envSkip()
+			return
+		case k == "text:s" || k == "text:S":
+			u.envSave(fields)
+		case k == "up":
+			if sel > 0 {
+				sel--
+			}
+		case k == "down" || k == "tab":
+			if sel < len(fields)-1 {
+				sel++
+			} else {
+				sel = 0
+			}
+		case k == "enter":
+			f := fields[sel]
+			if f.choice != nil {
+				cur := 0
+				for i, c := range f.choice {
+					if c == f.value {
+						cur = i
+					}
+				}
+				if r := u.choose(u.t(f.label), f.choice, cur); r >= 0 {
+					fields[sel].value = f.choice[r]
+				}
+			} else {
+				if v := u.edit(f.label, f.value, f.secret); v != nil {
+					fields[sel].value = *v
+				}
+			}
+		}
+	}
+}
+
+func (u *UI) envSave(fields []envField) {
+	vals := map[string]string{}
+	for _, f := range fields {
+		vals[f.key] = strings.TrimSpace(f.value)
+	}
+	if err := omcore.SaveEnv(vals); err != nil {
+		u.setMsg(u.t("Validation error")+": "+err.Error(), false)
+		return
+	}
+	u.st = omcore.LoadState()
+	u.setMsg(u.t("Environment saved.")+" "+u.t("Restart the container (or run 'om restart') to apply."), true)
+}
+
+func (u *UI) envSkip() {
+	_ = omcore.UpdateState(func(st omcore.State) error {
+		st["env_configured"] = true
+		return nil
+	})
 }
 
 func (u *UI) vouchers() []omcore.State {
@@ -1180,6 +1364,10 @@ func (u *UI) handle(it item) {
 			} else {
 				u.setMsg(u.t("Validation error")+": "+strings.Join(first(errs, 4), "; "), false)
 			}
+		case "env_setup":
+			u.envScreen()
+			// The environment screen may have changed the state.
+			u.st = omcore.LoadState()
 		case "get_onion":
 			if v := omcore.GetOnion(u.st); v != "" {
 				u.st["onion"] = v

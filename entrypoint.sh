@@ -33,6 +33,10 @@ random_onion() {
   printf '%s.onion' "$(head -c 35 /dev/urandom | base32 | tr -d '=\n' | tr 'A-Z' 'a-z')"
 }
 
+valid_onion() {
+  printf '%s' "${1:-}" | grep -Eq '^[a-z2-7]{56}\.onion$|^[a-z2-7]{16}\.onion$'
+}
+
 local_onion() {
   local o="${ONION:-${ONION_ADDRESS:-}}"
   if [ -z "$o" ] && [ -f "$SERVERS_CONF" ]; then
@@ -134,8 +138,9 @@ mkdir -p /var/log/onionmail 2>/dev/null || true
 if [ -f /etc/onionmail/om.json ] && [ -x /usr/local/bin/om ]; then
   while IFS= read -r -d '' key && IFS= read -r -d '' val; do
     case "$key" in
-      NICK|CONTROL_ENABLED|CONTROL_PORT|CONTROL_UPSTREAM_IP|CONTROL_SSH_ENABLED|CONTROL_SSH_PORT|CONTROL_SSH_USER|CONTROL_SSH_MODE|DISPLAY_NAME|ONION|LOCALE|TOR_MODE|TOR_IP|TOR_PORT|USE_HOST_TOR|CAPTCHA_DISABLE|DEFAULT_THEME)
-        printf -v "$key" '%s' "$val"
+      NICK|CONTROL_ENABLED|CONTROL_PORT|CONTROL_UPSTREAM_IP|CONTROL_SSH_ENABLED|CONTROL_SSH_PORT|CONTROL_SSH_USER|CONTROL_SSH_MODE|DISPLAY_NAME|ONION|LOCALE|TOR_MODE|TOR_IP|TOR_PORT|USE_HOST_TOR|CAPTCHA_DISABLE|DEFAULT_THEME|WEB_BIND|SYSOP_SMTP_PASSWORD|SYSOP_POP3_PASSWORD)
+        # Skip empty values so they never wipe the defaults set above.
+        if [ -n "$val" ]; then printf -v "$key" '%s' "$val"; fi
         ;;
     esac
   done < <(/usr/local/bin/om __boot-env --raw 2>/dev/null || true)
@@ -298,6 +303,30 @@ if [ "${TOR_LOCAL_FALLBACK:-0}" = "1" ]; then
   fi
 fi
 
+# The upstream server exits when the config contains a placeholder or
+# malformed onion address, which made the container restart-loop. Never bake
+# a placeholder into the configuration: warn and run front-only until a real
+# address is configured.
+ONION_UNSET=0
+if [ "$TOR_MODE" != "local" ] && ! valid_onion "$ONION"; then
+  ONION_UNSET=1
+  log "WARNING: no valid .onion address is configured (ONION_ADDRESS='${ONION_ADDRESS:-}')"
+  log "WARNING: edit .env on the host (or run 'om setup' inside the container) and set ONION_ADDRESS"
+  log "WARNING: to the address published by the host tor, or switch TOR_MODE to internal"
+  log "WARNING: the OnionMail server stays disabled; only the web front will run"
+fi
+
+# A real address is configured now, but a previous unconfigured start may have
+# left the placeholder in the server config: update it in place.
+if valid_onion "$ONION" && [ -f "$SERVERS_CONF" ]; then
+  conf_onion="$(awk '$1=="Onion"{print $2; exit}' "$SERVERS_CONF" 2>/dev/null || true)"
+  if [ -n "$conf_onion" ] && ! valid_onion "$conf_onion"; then
+    log "replacing the placeholder onion address in $SERVERS_CONF with $ONION"
+    sed -i -E "s/^[[:space:]]*Onion[[:space:]].*/Onion $ONION/" "$SERVERS_CONF"
+    sed -i -E "s/^[[:space:]]*ExitRouteDomain[[:space:]].*/ExitRouteDomain $ONION/" "$SERVERS_CONF"
+  fi
+fi
+
 sed -i "s/^TorIP.*/TorIP ${TOR_IP:-127.0.0.1}/; s/^TorPort.*/TorPort ${TOR_PORT:-1}/" /etc/onionmail/core.conf
 # The upstream control service must listen on a private loopback address;
 # the front owns 127.0.0.1:<port> and can be disabled there.
@@ -308,7 +337,9 @@ else
   log "onion address: ${ONION}"
 fi
 
-if [ ! -f "${MAILDIR}/server.bin" ]; then
+if [ "$ONION_UNSET" = "1" ]; then
+  log "WARNING: skipping server generation until a valid ONION_ADDRESS is configured"
+elif [ ! -f "${MAILDIR}/server.bin" ]; then
   log "first start: generating the OnionMail server (this can take a while)"
 
   rm -rf "$MAILDIR"
@@ -464,14 +495,21 @@ if [ "$SSH_CTRL_ENABLED" = "1" ]; then
 fi
 
 log "starting OnionMail server"
-if [ "$IS_ROOT" = 1 ]; then
+OM_PID=""
+if [ "$ONION_UNSET" = "1" ]; then
+  log "WARNING: OnionMail server is not started (unconfigured .env); the web front will still run"
+  KEEP_ALIVE=1
+elif [ "$IS_ROOT" = 1 ]; then
   su debian-onionmail -c "/bin/onionmail -M:server" &
+  OM_PID=$!
 else
   /bin/onionmail -M:server &
+  OM_PID=$!
 fi
-OM_PID=$!
 
-if [ "$SKIP_TOR" = "1" ]; then
+if [ -z "$OM_PID" ]; then
+  log "not waiting for the control port: OnionMail is not running"
+elif [ "$SKIP_TOR" = "1" ]; then
   log "skip-tor: not waiting for the control port on ${CTRL_IP}:${CTRL_PORT}"
   if ! kill -0 "$OM_PID" 2>/dev/null; then
     log "WARNING: OnionMail exited during startup; front stays available on localhost"
@@ -507,7 +545,9 @@ else
   [ -n "$FP" ] && printf '%s\n' "$FP" > /var/lib/onionmail/cert.sha1
 fi
 
-if [ "$SKIP_TOR" = "1" ]; then
+if [ -z "$OM_PID" ]; then
+  log "not waiting for the built-in HTTP server: OnionMail is not running"
+elif [ "$SKIP_TOR" = "1" ]; then
   log "skip-tor: not waiting for the built-in HTTP server on 127.0.0.1:${HTTP_BACKEND_PORT}"
 else
   log "waiting for the built-in HTTP server on 127.0.0.1:${HTTP_BACKEND_PORT}"
@@ -549,13 +589,23 @@ cleanup() {
 }
 trap cleanup TERM INT
 
-if [ "$SKIP_TOR" = "1" ]; then
+if [ "${KEEP_ALIVE:-0}" = "1" ] || [ -z "$OM_PID" ]; then
+  log "ready: front only (the mail server is disabled or unreachable; see the warnings above)"
+elif [ "$SKIP_TOR" = "1" ]; then
   log "ready: localhost only (Tor skipped)"
-  wait "$FRONT_PID"
-elif [ "${KEEP_ALIVE:-0}" = "1" ]; then
-  log "ready: front only (OnionMail control unavailable)"
-  wait "$FRONT_PID"
 else
   log "ready: ${ONION}"
-  wait -n "$OM_PID" "$FRONT_PID"
 fi
+
+# Stay alive as long as the front is up. If the mail server dies (invalid
+# configuration, missing onion address, ...) log a warning and keep serving
+# the front instead of exiting, so the container does not restart-loop.
+while kill -0 "$FRONT_PID" 2>/dev/null; do
+  if [ -n "$OM_PID" ] && ! kill -0 "$OM_PID" 2>/dev/null; then
+    log "WARNING: OnionMail server exited; the web front stays available (the container will not restart)"
+    log "WARNING: check /var/log/onionmail/start.log, fix the configuration ('om setup') and restart the container"
+    OM_PID=""
+  fi
+  sleep 5
+done
+wait "$FRONT_PID" 2>/dev/null || true

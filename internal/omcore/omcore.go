@@ -21,8 +21,12 @@ import (
 )
 
 const (
-	StatePath        = "/etc/onionmail/om.json"
-	ServersDir       = "/etc/onionmail/servers.d"
+	StatePath  = "/etc/onionmail/om.json"
+	ServersDir = "/etc/onionmail/servers.d"
+	// EnvFile is the .env snapshot written by the om setup environment
+	// screen. It lives in /etc/onionmail (a persistent volume) so the
+	// operator can copy it to the host .env used by docker compose.
+	EnvFile          = "/etc/onionmail/.env"
 	CoreConf         = "/etc/onionmail/core.conf"
 	HTTPConf         = "/etc/onionmail/http.conf"
 	POP3Conf         = "/etc/onionmail/pop3.conf"
@@ -2001,6 +2005,9 @@ func BootEnv() {
 		{"USE_HOST_TOR", useHost},
 		{"CAPTCHA_DISABLE", CaptchaDisableValue(st)},
 		{"DEFAULT_THEME", StrDef(Obj(st, "design"), "theme", "light")},
+		{"WEB_BIND", StrDef(st, "web_bind", "127.0.0.1")},
+		{"SYSOP_SMTP_PASSWORD", Str(st, "sysop_smtp_password")},
+		{"SYSOP_POP3_PASSWORD", Str(st, "sysop_pop3_password")},
 	}
 	raw := false
 	for _, arg := range os.Args[2:] {
@@ -2016,6 +2023,157 @@ func BootEnv() {
 		}
 		fmt.Printf("%s=%s\n", kv[0], ShellQuote(kv[1]))
 	}
+}
+
+// onionAddressRe matches Tor onion service addresses (v2 16 chars, v3 56
+// chars, lowercase base32 without padding).
+var onionAddressRe = regexp.MustCompile(`^(?:[a-z2-7]{16}|[a-z2-7]{56})\.onion$`)
+
+// onionPlaceholder is the stock value shipped in .env.example.
+const onionPlaceholder = "your-onion-address.onion"
+
+// ValidOnion reports whether s is a syntactically valid Tor onion address.
+func ValidOnion(s string) bool {
+	return onionAddressRe.MatchString(strings.ToLower(strings.TrimSpace(s)))
+}
+
+// EnvIsDefault reports whether the environment (.env) still looks
+// unconfigured: no explicit setup was saved yet and the onion address is
+// missing, the stock placeholder, or malformed. `om setup` opens the
+// first-run environment screen only in that case.
+func EnvIsDefault() bool {
+	if st := StateLoad(); st != nil && Bool(st, "env_configured", false) {
+		return false
+	}
+	addr := strings.TrimSpace(os.Getenv("ONION_ADDRESS"))
+	if addr == "" || addr == onionPlaceholder {
+		addr = Str(LoadState(), "onion")
+	}
+	return !ValidOnion(addr)
+}
+
+// SaveEnv validates and persists the environment values chosen in the om
+// setup screen. The values are stored in om.json (they are re-exported by
+// BootEnv on every container boot) and mirrored into EnvFile so they can be
+// copied to the host .env used by docker compose.
+func SaveEnv(v map[string]string) error {
+	trim := func(k string) string { return strings.TrimSpace(v[k]) }
+	nick := strings.ToLower(trim("ONIONMAIL_NICK"))
+	if nick != "" && !regexp.MustCompile(`^[a-z][a-z0-9_-]{0,30}$`).MatchString(nick) {
+		return fmt.Errorf("ONIONMAIL_NICK: 1-31 chars, lowercase a-z, digits, _ or -")
+	}
+	display := trim("ONIONMAIL_DISPLAY_NAME")
+	if display == "" || len(display) > 48 || strings.ContainsAny(display, "\r\n") {
+		return fmt.Errorf("ONIONMAIL_DISPLAY_NAME: 1-48 chars, single line")
+	}
+	onion := strings.ToLower(trim("ONION_ADDRESS"))
+	if onion != "" && !ValidOnion(onion) {
+		return fmt.Errorf("ONION_ADDRESS: 16 or 56 base32 chars + .onion")
+	}
+	mode := trim("TOR_MODE")
+	if mode != "external" && mode != "internal" && mode != "off" {
+		return fmt.Errorf("TOR_MODE: external, internal or off required")
+	}
+	if mode == "external" && onion == "" {
+		return fmt.Errorf("ONION_ADDRESS: a valid .onion address is required in external Tor mode")
+	}
+	ip := trim("TOR_IP")
+	if ip != "" && !regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`).MatchString(ip) {
+		return fmt.Errorf("TOR_IP: invalid address")
+	}
+	port := 9050
+	if raw := trim("TOR_PORT"); raw != "" {
+		p, err := strconv.Atoi(raw)
+		if err != nil || p < 1 || p > 65535 {
+			return fmt.Errorf("TOR_PORT: 1..65535")
+		}
+		port = p
+	}
+	webBind := trim("WEB_BIND")
+	if webBind != "" && !regexp.MustCompile(`^[A-Za-z0-9_.:]+$`).MatchString(webBind) {
+		return fmt.Errorf("WEB_BIND: invalid address")
+	}
+	captchaOff := trim("CAPTCHA_DISABLE") == "yes"
+	theme := trim("DEFAULT_THEME")
+	if theme != "dark" {
+		theme = "light"
+	}
+	sysopSMTP := trim("SYSOP_SMTP_PASSWORD")
+	sysopPOP3 := trim("SYSOP_POP3_PASSWORD")
+	for name, p := range map[string]string{"SYSOP_SMTP_PASSWORD": sysopSMTP, "SYSOP_POP3_PASSWORD": sysopPOP3} {
+		if p != "" && !regexp.MustCompile(`^[!-~]{8,128}$`).MatchString(p) {
+			return fmt.Errorf(name + ": 8-128 printable chars, no spaces (leave empty for a random one)")
+		}
+	}
+	err := UpdateState(func(st State) error {
+		if nick != "" {
+			st["nick"] = nick
+		}
+		st["server_name"] = display
+		if onion != "" {
+			st["onion"] = onion
+		}
+		tor := Obj(st, "tor")
+		tor["mode"] = mode
+		if ip != "" {
+			tor["ip"] = ip
+		}
+		tor["port"] = port
+		if webBind != "" {
+			st["web_bind"] = webBind
+		}
+		Obj(st, "registration")["captcha"] = !captchaOff
+		st["admin_captcha"] = !captchaOff
+		Obj(st, "design")["theme"] = theme
+		if sysopSMTP != "" {
+			st["sysop_smtp_password"] = sysopSMTP
+		}
+		if sysopPOP3 != "" {
+			st["sysop_pop3_password"] = sysopPOP3
+		}
+		st["env_configured"] = true
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return WriteEnvFile()
+}
+
+// WriteEnvFile regenerates EnvFile from the current state.
+func WriteEnvFile() error {
+	st := LoadState()
+	tor := Obj(st, "tor")
+	mode := StrDef(tor, "mode", "external")
+	useHost := map[bool]string{true: "1", false: "0"}[mode == "external"]
+	captcha := "no"
+	if Bool(Obj(st, "registration"), "captcha", true) || Bool(st, "admin_captcha", true) {
+		captcha = "no"
+	} else {
+		captcha = "yes"
+	}
+	lines := []string{
+		"# Generated by 'om setup' (environment screen) on " + time.Now().Format("2006-01-02 15:04"),
+		"# Copy this file to the host as .env for docker compose if needed.",
+		"ONIONMAIL_NICK=" + StrDef(st, "nick", "onionmail"),
+		"ONIONMAIL_DISPLAY_NAME=" + StrDef(st, "server_name", "example"),
+		"ONION_ADDRESS=" + Str(st, "onion"),
+		"TOR_MODE=" + mode,
+		"USE_HOST_TOR=" + useHost,
+		"TOR_IP=" + StrDef(tor, "ip", "127.0.0.1"),
+		"TOR_PORT=" + strconv.Itoa(Int(tor, "port", 9050)),
+		"WEB_BIND=" + StrDef(st, "web_bind", "127.0.0.1"),
+		"CAPTCHA_DISABLE=" + captcha,
+		"DEFAULT_THEME=" + StrDef(Obj(st, "design"), "theme", "light"),
+	}
+	if p := Str(st, "sysop_smtp_password"); p != "" {
+		lines = append(lines, "SYSOP_SMTP_PASSWORD="+p)
+	}
+	if p := Str(st, "sysop_pop3_password"); p != "" {
+		lines = append(lines, "SYSOP_POP3_PASSWORD="+p)
+	}
+	mode600 := os.FileMode(0o600)
+	return WriteKeep(EnvFile, strings.Join(lines, "\n")+"\n", &mode600)
 }
 
 func ShellQuote(s string) string {

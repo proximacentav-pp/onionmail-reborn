@@ -101,6 +101,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "om setup:", err)
 			os.Exit(1)
 		}
+		// First-run environment setup: opened only while .env still holds the
+		// stock placeholder values. "Save" applies the values, "Skip" falls
+		// through to the regular setup menu.
+		if omcore.EnvIsDefault() {
+			omtui.RunEnvSetup(st, b)
+			st = omcore.LoadState()
+		}
 		os.Exit(omtui.Run(st, b))
 	default:
 		fmt.Fprintf(os.Stderr, "om: unknown command %s\n", cmd)

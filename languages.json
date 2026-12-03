@@ -1033,6 +1033,97 @@
       "fr": "Exécutez 'om restart' (ou redémarrez le conteneur) pour appliquer les paramètres du serveur.",
       "en": "Run 'om restart' (or restart the container) to apply server settings.",
       "es": "Ejecute 'om restart' (o reinicie el contenedor) para aplicar los ajustes del servidor."
+    },
+    "Environment (.env)": {
+      "en": "Environment (.env)",
+      "de": "Umgebung (.env)",
+      "fr": "Environnement (.env)",
+      "ru": "Окружение (.env)",
+      "es": "Entorno (.env)"
+    },
+    "Environment setup (.env)": {
+      "en": "Environment setup (.env)",
+      "de": "Umgebung einrichten (.env)",
+      "fr": "Configuration de l'environnement (.env)",
+      "ru": "Настройка окружения (.env)",
+      "es": "Configuración del entorno (.env)"
+    },
+    "Deployment parameters (saved to om.json and .env)": {
+      "en": "Deployment parameters (saved to om.json and .env)",
+      "de": "Bereitstellungsparameter (gespeichert in om.json und .env)",
+      "fr": "Paramètres de déploiement (enregistrés dans om.json et .env)",
+      "ru": "Параметры развёртывания (сохраняются в om.json и .env)",
+      "es": "Parámetros de despliegue (se guardan en om.json y .env)"
+    },
+    "Skip": {
+      "en": "Skip",
+      "de": "Überspringen",
+      "fr": "Passer",
+      "ru": "Пропустить",
+      "es": "Omitir"
+    },
+    "Tor SOCKS address (TOR_IP)": {
+      "en": "Tor SOCKS address (TOR_IP)",
+      "de": "Tor-SOCKS-Adresse (TOR_IP)",
+      "fr": "Adresse Tor SOCKS (TOR_IP)",
+      "ru": "Адрес Tor SOCKS (TOR_IP)",
+      "es": "Dirección Tor SOCKS (TOR_IP)"
+    },
+    "Tor SOCKS port (TOR_PORT)": {
+      "en": "Tor SOCKS port (TOR_PORT)",
+      "de": "Tor-SOCKS-Port (TOR_PORT)",
+      "fr": "Port Tor SOCKS (TOR_PORT)",
+      "ru": "Порт Tor SOCKS (TOR_PORT)",
+      "es": "Puerto Tor SOCKS (TOR_PORT)"
+    },
+    "Web interface address (WEB_BIND)": {
+      "en": "Web interface address (WEB_BIND)",
+      "de": "Adresse der Weboberfläche (WEB_BIND)",
+      "fr": "Adresse de l'interface web (WEB_BIND)",
+      "ru": "Адрес веб-интерфейса (WEB_BIND)",
+      "es": "Dirección de la interfaz web (WEB_BIND)"
+    },
+    "Disable CAPTCHA (CAPTCHA_DISABLE)": {
+      "en": "Disable CAPTCHA (CAPTCHA_DISABLE)",
+      "de": "CAPTCHA deaktivieren (CAPTCHA_DISABLE)",
+      "fr": "Désactiver le CAPTCHA (CAPTCHA_DISABLE)",
+      "ru": "Отключить CAPTCHA (CAPTCHA_DISABLE)",
+      "es": "Desactivar CAPTCHA (CAPTCHA_DISABLE)"
+    },
+    "Sysop SMTP password (optional)": {
+      "en": "Sysop SMTP password (optional)",
+      "de": "Sysop-SMTP-Passwort (optional)",
+      "fr": "Mot de passe SMTP sysop (optionnel)",
+      "ru": "Пароль SMTP сисопа (необязательно)",
+      "es": "Contraseña SMTP del sysop (opcional)"
+    },
+    "Sysop POP3 password (optional)": {
+      "en": "Sysop POP3 password (optional)",
+      "de": "Sysop-POP3-Passwort (optional)",
+      "fr": "Mot de passe POP3 sysop (optionnel)",
+      "ru": "Пароль POP3 сисопа (необязательно)",
+      "es": "Contraseña POP3 del sysop (opcional)"
+    },
+    "Environment saved.": {
+      "en": "Environment saved.",
+      "de": "Umgebung gespeichert.",
+      "fr": "Environnement enregistré.",
+      "ru": "Окружение сохранено.",
+      "es": "Entorno guardado."
+    },
+    "Restart the container (or run 'om restart') to apply.": {
+      "en": "Restart the container (or run 'om restart') to apply.",
+      "de": "Starten Sie den Container neu (oder führen Sie 'om restart' aus), um anzuwenden.",
+      "fr": "Redémarrez le conteneur (ou exécutez 'om restart') pour appliquer.",
+      "ru": "Перезапустите контейнер (или выполните 'om restart'), чтобы применить.",
+      "es": "Reinicie el contenedor (o ejecute 'om restart') para aplicar."
+    },
+    "Edit": {
+      "en": "Edit",
+      "de": "Bearbeiten",
+      "fr": "Modifier",
+      "ru": "Изменить",
+      "es": "Editar"
     }
   },
   "front": {
