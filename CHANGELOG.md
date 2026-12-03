@@ -47,6 +47,13 @@
   при рестарте контейнера.
 
 ### Исправлено
+- Restart-loop в режиме «front only» при незаполненном `.env`:
+  `om-front` падал с ошибкой `front: open
+  /etc/onionmail/servers.d/1-<NICK>.conf: no such file or directory`,
+  контейнер перезапускался по кругу. Теперь `cmd/front` при ошибке
+  `NewServer` (конфиг сервера ещё не создан) пишет WARNING в лог и
+  продолжает работу через `front.NewFrontOnly()` — с пустым
+  onion-адресом, пока сервер не настроен.
 - Restart-loop при незаполненном `.env`: сервер OnionMail падал на
   плейсхолдере `your-onion-address.onion` в `servers.d/*.conf`, контейнер
   перезапускался по кругу. Теперь entrypoint валидирует onion-адрес
