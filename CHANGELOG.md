@@ -44,7 +44,7 @@
   (`core_up`), onion-адресом, админкой и аптаймом; обычный `/healthz`
   работает как раньше (только доступность front).
 - Корректное декодирование `windows-1252` / `cp1252` в письмах (раньше
-  обрабатывалось как latin1, символы 0x80–0x9F — «евро», «”», тире —
+  обрабатывалось как latin1, символы 0x80–0x9F — «евро», «»», тире —
   декодировались неверно).
 - Заголовок `X-Forwarded-For` передаётся в upstream HTTP OnionMail.
 - Плавная остановка HTTP-сервера front по SIGTERM/SIGINT (graceful
@@ -105,3 +105,12 @@
 ### Добавлено
 - Поддержка bridge-сети через `docker-compose.bridge.yml` и переменную
   `WEB_BIND` (коммит «Add configurable web bind for bridge networking»).
+- Локальный placeholder-onion адрес, когда Tor отключён (коммит
+  «Generate local placeholder onion when Tor is disabled»).
+- Front продолжает работать, если ядро OnionMail не поднялось за отведённое
+  время (коммит «Keep front running when core startup times out»).
+
+## [reborn0.5 и ранее]
+
+- См. историю коммитов; первые релизы серии beta 0.5 — переработанный
+  веб-интерфейс, админ-панель, локализация на 5 языков, темы, ваучеры.

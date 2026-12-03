@@ -1,9 +1,3 @@
-# OnionMail Reborn
-
-Docker-сборка OnionMail 1.12 с улучшенными веб-интерфейсом, админ-панелью,
-многоязычным интерфейсом. Версия CLI: beta 0.6-4 (см. [CHANGELOG.md](CHANGELOG.md)).
-С лицензией GPL-3.0 (см. `LICENSE` и `NOTICE`).
-
 ## Возможности
 
 - OnionMail SMTP/POP3, встроенный HTTP и Tor daemon.
@@ -127,6 +121,37 @@ sudo ./host_tor_setup.sh
 ```
 
 и укажите полученный `.onion` в `ONION_ADDRESS` в `.env`.
+
+### Root-доступ внутри контейнера
+
+Контейнер по умолчанию работает от непривилегированного пользователя
+`debian-onionmail`, а административные команды (`om setup`, `om controlport ...`
+и т.д.) требуют uid 0. Пароль root в контейнере заблокирован (стандартное
+состояние образа Debian), поэтому `su` не работает — вместо него используйте
+passwordless `sudo`, встроенный в образ:
+
+```bash
+# войти в контейнер и выполнить настройку
+docker exec -it onionmail bash
+sudo om setup
+
+# или сразу от root, без входа в оболочку
+docker exec -it -u root onionmail om setup
+```
+
+(замените `onionmail` на имя вашего контейнера или сервиса compose).
+
+Если хотите, чтобы контейнер в принципе работал от root (когда все процессы,
+включая ядро OnionMail и tor, выполняются с uid 0), запустите его с флагом
+`--user root` — `entrypoint.sh` поддерживает оба режима:
+
+```bash
+docker run -d --user root ... proximityext4/onionmail-reborn:latest
+```
+
+По умолчанию это делать не нужно: работа под непривилегированным пользователем
+уменьшает поверхность атаки, а sudo закрывает потребность в root для
+редактирования конфигурации.
 
 ### Локальный доступ без Tor (bridge-сеть)
 
