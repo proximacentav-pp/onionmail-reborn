@@ -1,3 +1,9 @@
+# OnionMail Reborn
+
+Docker-сборка OnionMail 1.12 с улучшенными веб-интерфейсом, админ-панелью,
+многоязычным интерфейсом. Версия CLI: beta 0.6-4 (см. [CHANGELOG.md](CHANGELOG.md)).
+С лицензией GPL-3.0 (см. `LICENSE` и `NOTICE`).
+
 ## Возможности
 
 - OnionMail SMTP/POP3, встроенный HTTP и Tor daemon.
