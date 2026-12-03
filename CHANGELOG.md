@@ -52,6 +52,11 @@
   при рестарте контейнера.
 
 ### Исправлено
+- `om restart` в Docker останавливал сервер OnionMail, но не перезапускал
+  его: контейнер продолжал работать без ядра, веб-фронт отвечал `502`, а
+  ПортКонтроля был недоступен. Теперь внутри контейнера `om restart`
+  перезапускает контейнер целиком (как и описано в README); в `.deb`-
+  установке перезапускается юнит `onionmail.service` через systemd.
 - Restart-loop в режиме «front only» при незаполненном `.env`:
   `om-front` падал с ошибкой `front: open
   /etc/onionmail/servers.d/1-<NICK>.conf: no such file or directory`,

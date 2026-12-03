@@ -1312,6 +1312,21 @@ func applyWrite(path, text string, mode *os.FileMode) {
 	}
 }
 
+// stateOnion returns the configured onion address. When the state has no
+// address yet (for example after "Skip" in the first-run environment screen)
+// fall back to a valid ONION_ADDRESS from the environment, otherwise an
+// `om __apply` during boot would overwrite the address that entrypoint.sh just
+// generated with an empty value.
+func stateOnion(st State) string {
+	onion := strings.TrimSpace(Str(st, "onion"))
+	if onion == "" {
+		if env := strings.TrimSpace(os.Getenv("ONION_ADDRESS")); ValidOnion(env) {
+			onion = strings.ToLower(env)
+		}
+	}
+	return onion
+}
+
 func ApplyState(st State, doMigrate bool) string {
 	if doMigrate {
 		MigrateNick(st)
@@ -2343,14 +2358,55 @@ func OnionmailPIDs() []int {
 	return pids
 }
 
+// inContainer reports whether the process runs inside a Docker container.
+// `.dockerenv` is created by the Docker runtime; the PID 1 command line check
+// also covers runtimes that do not create it (for example podman with a
+// compatible setup).
+func inContainer() bool {
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
+	}
+	b, err := os.ReadFile("/proc/1/cmdline")
+	if err != nil {
+		return false
+	}
+	cmd := strings.ReplaceAll(string(b), "\x00", " ")
+	return strings.Contains(cmd, "tini") || strings.Contains(cmd, "entrypoint.sh") || strings.Contains(cmd, "docker-init")
+}
+
+func systemdUnitExists(unit string) bool {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return false
+	}
+	return exec.Command("systemctl", "cat", unit).Run() == nil
+}
+
+// Restart applies saved settings. Inside Docker the whole container must be
+// restarted: the entrypoint owns the mail server (and the front), so killing
+// only the Java process leaves the container running without a mail server and
+// makes the web front answer 502 until a manual restart. With systemd (the
+// .deb installation) restart the unit so it comes back with the stored config.
 func Restart() int {
-	pids := OnionmailPIDs()
-	if len(pids) == 0 {
-		fmt.Println("OnionMail server is not running; restarting container")
+	if inContainer() {
+		fmt.Println("Restarting the container to apply the settings...")
 		if err := syscall.Kill(1, syscall.SIGTERM); err != nil {
 			fmt.Fprintln(os.Stderr, "restart failed:", err)
 			return 1
 		}
+		return 0
+	}
+	if systemdUnitExists("onionmail.service") {
+		fmt.Println("Restarting onionmail.service to apply the settings...")
+		out, err := exec.Command("systemctl", "restart", "onionmail.service").CombinedOutput()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "restart failed: "+strings.TrimSpace(string(out)))
+			return 1
+		}
+		return 0
+	}
+	pids := OnionmailPIDs()
+	if len(pids) == 0 {
+		fmt.Println("OnionMail server is not running; nothing to restart")
 		return 0
 	}
 	fmt.Println("OnionMail restart requested")
