@@ -19,11 +19,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 
 # Seed data and runtime dirs must be writable by the non-root service user.
+# sudo: the container runs as debian-onionmail, but administrative commands
+# (om setup, om controlport ...) need uid 0; the image's root account is
+# locked, so `su` cannot be used and passwordless sudo is the supported way.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates gnupg wget curl openssl iproute2 openssh-server \
       tor obfs4proxy default-jre cpulimit wipe libcap2-bin dnsutils \
-      net-tools procps util-linux tini \
+      net-tools procps util-linux tini sudo \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp/onionmail-install
@@ -51,10 +54,14 @@ COPY languages.json /usr/local/share/onionmail/languages.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/om /usr/local/bin/om-front /usr/local/bin/om-voucher \
  && mkdir -p /var/log/onionmail /var/lib/onionmail /var/onionmail \
- && chown -R debian-onionmail:debian-onionmail /etc/onionmail /var/lib/onionmail /var/onionmail /var/log/onionmail
+ && chown -R debian-onionmail:debian-onionmail /etc/onionmail /var/lib/onionmail /var/onionmail /var/log/onionmail \
+ && echo 'debian-onionmail ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/onionmail \
+ && chmod 440 /etc/sudoers.d/onionmail
 
 # Run the container as the unprivileged onionmail service user; entrypoint.sh
-# handles privilege drops and tor modes accordingly.
+# handles privilege drops and tor modes accordingly. Administrative commands
+# are run with passwordless sudo: `sudo om setup` (or `docker exec -u root ...`
+# from the host).
 USER debian-onionmail
 
 EXPOSE 25 110 80 18000 18001
