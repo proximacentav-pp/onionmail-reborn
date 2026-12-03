@@ -15,7 +15,7 @@ import (
 	"onionmail/internal/omtui"
 )
 
-const omVersion = "beta 0.6"
+const omVersion = "beta 0.7"
 
 func main() {
 	cmd := "help"
