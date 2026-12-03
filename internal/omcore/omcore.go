@@ -1312,19 +1312,23 @@ func applyWrite(path, text string, mode *os.FileMode) {
 	}
 }
 
-// stateOnion returns the configured onion address. When the state has no
-// address yet (for example after "Skip" in the first-run environment screen)
-// fall back to a valid ONION_ADDRESS from the environment, otherwise an
+// stateOnion returns the effective onion address. The state wins only when it
+// holds a syntactically valid address; a leftover empty value or the stock
+// placeholder ("your-onion-address.onion", invalid as an onion address) falls
+// back to a valid ONION_ADDRESS from the environment. Without this, an
 // `om __apply` during boot would overwrite the address that entrypoint.sh just
-// generated with an empty value.
+// generated or wrote into the server config with an empty/placeholder value:
+// the Java server then exits, the web front answers 502 and the control port
+// stays unreachable.
 func stateOnion(st State) string {
-	onion := strings.TrimSpace(Str(st, "onion"))
-	if onion == "" {
-		if env := strings.TrimSpace(os.Getenv("ONION_ADDRESS")); ValidOnion(env) {
-			onion = strings.ToLower(env)
-		}
+	onion := strings.ToLower(strings.TrimSpace(Str(st, "onion")))
+	if ValidOnion(onion) {
+		return onion
 	}
-	return onion
+	if env := strings.ToLower(strings.TrimSpace(os.Getenv("ONION_ADDRESS"))); ValidOnion(env) {
+		return env
+	}
+	return ""
 }
 
 func ApplyState(st State, doMigrate bool) string {
@@ -1339,7 +1343,12 @@ func ApplyState(st State, doMigrate bool) string {
 	nick := StrDef(st, "nick", "onionmail")
 	if conf != "" {
 		text := Read(conf)
-		text = SetKeyServer(text, "Onion", Str(st, "onion"))
+		// Only set Onion when an effective address is known: writing an
+		// empty or placeholder value would break the server config (see
+		// stateOnion). Without a valid address the existing value stays.
+		if onion := stateOnion(st); onion != "" {
+			text = SetKeyServer(text, "Onion", onion)
+		}
 		text = SetKeyServer(text, "MaxMsgXuser", strconv.Itoa(Int(lim, "max_messages", 256)))
 		text = SetKeyServer(text, "MaxMsgSize", strconv.Itoa(Int(lim, "max_message_mb", 256))+"M")
 		text = SetKeyServer(text, "MaxMailingListSize", strconv.Itoa(Int(lim, "max_ml", 4096)))
@@ -2012,7 +2021,7 @@ func BootEnv() {
 		{"CONTROL_SSH_USER", sshUser},
 		{"CONTROL_SSH_MODE", sshMode},
 		{"DISPLAY_NAME", StrDef(st, "server_name", "example")},
-		{"ONION", Str(st, "onion")},
+		{"ONION", stateOnion(st)},
 		{"LOCALE", StrDef(st, "locale", "C.UTF-8")},
 		{"TOR_MODE", mode},
 		{"TOR_IP", tip},
@@ -2378,7 +2387,12 @@ func systemdUnitExists(unit string) bool {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return false
 	}
-	return exec.Command("systemctl", "cat", unit).Run() == nil
+	// Discard the output: `systemctl cat` prints the whole unit file to the
+	// terminal, which polluted `om restart` output.
+	cmd := exec.Command("systemctl", "cat", unit)
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	return cmd.Run() == nil
 }
 
 // Restart applies saved settings. Inside Docker the whole container must be
