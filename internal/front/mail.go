@@ -1306,6 +1306,71 @@ func (s *Server) controlVer() string {
 	return ""
 }
 
+// controlListLines runs a control command whose reply is multiline
+// ("+OK", body lines, "." terminator) and returns the body lines.
+// Used for commands like "spam list" that report more than one line.
+func (s *Server) controlListLines(cmd string, timeout time.Duration) ([]string, error) {
+	pass := ""
+	for _, line := range strings.Split(omcore.Read(s.ServerDir), "\n") {
+		p := strings.Fields(line)
+		if len(p) >= 2 && strings.EqualFold(p[0], "passwd") {
+			pass = p[1]
+			break
+		}
+	}
+	port := omcore.ControlPort()
+	if pass == "" {
+		return nil, fmt.Errorf("service password not found")
+	}
+	c, err := omcore.DialControl(port, timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(timeout))
+	r := bufio.NewReader(c)
+	readline := func() (string, error) {
+		l, err := r.ReadString('\n')
+		return strings.TrimRight(l, "\r\n"), err
+	}
+	if _, err := readline(); err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(c, "server %s %s\n", s.Nick, pass)
+	auth, err := readline()
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(auth, "+OK") {
+		return nil, fmt.Errorf("control authentication failed: %s", auth)
+	}
+	fmt.Fprintf(c, "%s\n", cmd)
+	first, err := readline()
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(first, "-ERR") {
+		return nil, fmt.Errorf("%s", strings.TrimSpace(strings.TrimPrefix(first, "-ERR")))
+	}
+	var out []string
+	if line := strings.TrimSpace(strings.TrimPrefix(first, "+OK")); line != "" && line != "." {
+		out = append(out, line)
+	}
+	for {
+		l, err := readline()
+		if err != nil {
+			break
+		}
+		l = strings.TrimSpace(l)
+		if l == "." || l == "" {
+			break
+		}
+		out = append(out, l)
+	}
+	fmt.Fprint(c, "quit\n")
+	return out, nil
+}
+
 func processUptime() int {
 	st, err := os.Stat("/proc/1")
 	if err != nil {
