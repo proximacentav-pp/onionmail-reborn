@@ -868,7 +868,6 @@
     },
     "Big logo": {
       "ru": "Большой логотип",
-      "de": "Großes Logo",
       "fr": "Grand logo",
       "en": "Big logo",
       "es": "Logotipo grande"
@@ -1015,7 +1014,7 @@
     },
     "OpenSSH does not support this algorithm.": {
       "ru": "OpenSSH не поддерживает этот алгоритм.",
-      "de": "OpenSSH unterstützt diesen Algorithmus nicht.",
+      "de": "OpenSSH поддерживает этот алгоритм не.",
       "fr": "OpenSSH ne prend pas en charge cet algorithme.",
       "en": "OpenSSH does not support this algorithm.",
       "es": "OpenSSH no admite este algoritmo."
@@ -1259,7 +1258,21 @@
       "The SMTP and POP3 fields contain the same password. Enter the SMTP password separately — it is different from the POP3 password.": "Die Felder SMTP und POP3 enthalten dasselbe Passwort. Geben Sie das SMTP-Passwort separat ein – es unterscheidet sich vom POP3-Passwort.",
       "Access denied": "Zugriff verweigert",
       "Block webmail sign-in (/web)": "Webmail-Anmeldung sperren (/web)",
-      "Webmail sign-in is disabled for this account.": "Die Webmail-Anmeldung ist für dieses Konto deaktiviert."
+      "Webmail sign-in is disabled for this account.": "Die Webmail-Anmeldung ist für dieses Konto deaktiviert.",
+      "Spam": "Spam",
+      "Addresses: {n}": "Adressen: {n}",
+      "Address": "Adresse",
+      "Add": "Hinzufügen",
+      "Delete": "Löschen",
+      "Check": "Prüfen",
+      "Check address": "Adresse prüfen",
+      "Spam list is empty.": "Die Spamliste ist leer.",
+      "The spam list blocks senders at SMTP level.": "Die Spamliste blockiert Absender auf SMTP-Ebene.",
+      "Added to the spam list.": "Zur Spamliste hinzugefügt.",
+      "Removed from the spam list.": "Aus der Spamliste entfernt.",
+      "Invalid address.": "Ungültige Adresse.",
+      "Control error: {err}": "Kontrollfehler: {err}",
+      "Spam check for {addr}: {r}": "Spam-Prüfung für {addr}: {r}"
     },
     "fr": {
       "Inbox": "Réception",
@@ -1393,7 +1406,21 @@
       "The SMTP and POP3 fields contain the same password. Enter the SMTP password separately — it is different from the POP3 password.": "Les champs SMTP et POP3 contiennent le même mot de passe. Saisissez le mot de passe SMTP séparément — il diffère du mot de passe POP3.",
       "Access denied": "Accès refusé",
       "Block webmail sign-in (/web)": "Interdire la connexion au webmail (/web)",
-      "Webmail sign-in is disabled for this account.": "La connexion au webmail est désactivée pour ce compte."
+      "Webmail sign-in is disabled for this account.": "La connexion au webmail est désactivée pour ce compte.",
+      "Spam": "Spam",
+      "Addresses: {n}": "Adresses : {n}",
+      "Address": "Adresse",
+      "Add": "Ajouter",
+      "Delete": "Supprimer",
+      "Check": "Vérifier",
+      "Check address": "Vérifier une adresse",
+      "Spam list is empty.": "La liste de spam est vide.",
+      "The spam list blocks senders at SMTP level.": "La liste de spam bloque les expéditeurs au niveau SMTP.",
+      "Added to the spam list.": "Ajouté à la liste de spam.",
+      "Removed from the spam list.": "Retiré de la liste de spam.",
+      "Invalid address.": "Adresse non valide.",
+      "Control error: {err}": "Erreur de contrôle : {err}",
+      "Spam check for {addr}: {r}": "Vérification de spam pour {addr} : {r}"
     },
     "ru": {
       "Inbox": "Входящие",
@@ -1560,7 +1587,21 @@
       "The SMTP and POP3 fields contain the same password. Enter the SMTP password separately — it is different from the POP3 password.": "В полях SMTP и POP3 одинаковый пароль. Введите SMTP-пароль отдельно — он отличается от POP3-пароля.",
       "Access denied": "Доступ запрещён",
       "Block webmail sign-in (/web)": "Запрет на вход через веб почту (/web)",
-      "Webmail sign-in is disabled for this account.": "Вход в веб-почту для этой учётной записи запрещён."
+      "Webmail sign-in is disabled for this account.": "Вход в веб-почту для этой учётной записи запрещён.",
+      "Spam": "Спам",
+      "Addresses: {n}": "Адресов: {n}",
+      "Address": "Адрес",
+      "Add": "Добавить",
+      "Delete": "Удалить",
+      "Check": "Проверить",
+      "Check address": "Проверить адрес",
+      "Spam list is empty.": "Спам-лист пуст.",
+      "The spam list blocks senders at SMTP level.": "Спам-лист блокирует отправителей на уровне SMTP.",
+      "Added to the spam list.": "Добавлено в спам-лист.",
+      "Removed from the spam list.": "Удалено из спам-листа.",
+      "Invalid address.": "Неверный адрес.",
+      "Control error: {err}": "Ошибка управления: {err}",
+      "Spam check for {addr}: {r}": "Проверка спама для {addr}: {r}"
     },
     "es": {
       "Inbox": "Entrada",
@@ -1694,7 +1735,21 @@
       "The SMTP and POP3 fields contain the same password. Enter the SMTP password separately — it is different from the POP3 password.": "Los campos SMTP y POP3 contienen la misma contraseña. Introduzca la contraseña SMTP por separado; es distinta de la de POP3.",
       "Access denied": "Acceso denegado",
       "Block webmail sign-in (/web)": "Bloquear el acceso al correo web (/web)",
-      "Webmail sign-in is disabled for this account.": "El acceso al correo web está deshabilitado para esta cuenta."
+      "Webmail sign-in is disabled for this account.": "El acceso al correo web está deshabilitado para esta cuenta.",
+      "Spam": "Spam",
+      "Addresses: {n}": "Direcciones: {n}",
+      "Address": "Dirección",
+      "Add": "Añadir",
+      "Delete": "Eliminar",
+      "Check": "Comprobar",
+      "Check address": "Comprobar dirección",
+      "Spam list is empty.": "La lista de spam está vacía.",
+      "The spam list blocks senders at SMTP level.": "La lista de spam bloquea los remitentes a nivel SMTP.",
+      "Added to the spam list.": "Añadido a la lista de spam.",
+      "Removed from the spam list.": "Eliminado de la lista de spam.",
+      "Invalid address.": "Dirección no válida.",
+      "Control error: {err}": "Error de control: {err}",
+      "Spam check for {addr}: {r}": "Comprobación de spam para {addr}: {r}"
     }
   },
   "vendor": {
@@ -1702,7 +1757,7 @@
       "Sign UP": "Registrieren",
       "Web": "Web",
       "Help": "Hilfe",
-      "Rulez": "Regeln",
+      "Rulez": "Reglas",
       "Info": "Info",
       "About": "Über",
       "Logon": "Anmelden",
