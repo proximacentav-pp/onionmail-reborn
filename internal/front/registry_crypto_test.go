@@ -83,10 +83,13 @@ func TestSameOrigin(t *testing.T) {
 	}{
 		{"", "", "abc.onion", true},
 		{"http://abc.onion", "", "abc.onion", true},
+		{"http://abc.onion.", "", "abc.onion", true},
+		{"http://ABC.ONION", "", "abc.onion", true},
 		{"http://evil.example", "", "abc.onion", false},
 		{"", "http://abc.onion/admin/index.html", "abc.onion", true},
 		{"", "http://evil.example/x", "abc.onion", false},
 		{"null", "", "abc.onion", false},
+		{"http://gateway.example", "", "abc.onion", false}, // needs X-Forwarded-Host, see below
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(http.MethodPost, "http://abc.onion/admin/index.html", nil)
@@ -100,6 +103,23 @@ func TestSameOrigin(t *testing.T) {
 		if got := sameOrigin(r); got != c.want {
 			t.Fatalf("origin=%q referer=%q: got %v want %v", c.origin, c.referer, got, c.want)
 		}
+	}
+}
+
+func TestSameOriginForwardedHost(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "http://backend.local/web/send", nil)
+	r.Host = "backend.local"
+	r.Header.Set("Origin", "https://public.example")
+	if sameOrigin(r) {
+		t.Fatalf("mismatching origin must not pass without X-Forwarded-Host")
+	}
+	r.Header.Set("X-Forwarded-Host", "public.example")
+	if !sameOrigin(r) {
+		t.Fatalf("origin matching X-Forwarded-Host must pass")
+	}
+	r.Header.Set("X-Forwarded-Host", "other.example, public.example")
+	if sameOrigin(r) {
+		t.Fatalf("only the first X-Forwarded-Host entry counts")
 	}
 }
 

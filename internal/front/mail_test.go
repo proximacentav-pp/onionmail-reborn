@@ -116,3 +116,18 @@ func TestCharsetReaderCP1252(t *testing.T) {
 		t.Fatalf("latin1 decode = %q", got)
 	}
 }
+
+func TestSpamEntries(t *testing.T) {
+	got := spamEntries([]string{"+OK Current SPAM list:", "1 = user@some.onion", "2 = domain.tld", "."})
+	if len(got) != 2 || got[0] != "user@some.onion" || got[1] != "domain.tld" {
+		t.Fatalf("spamEntries = %#v", got)
+	}
+	got = spamEntries([]string{"+OK EMPTY SPAM LIST", "."})
+	if len(got) != 0 {
+		t.Fatalf("empty list parsed as %#v", got)
+	}
+	got = spamEntries([]string{"+OK", "user@some.onion", ""})
+	if len(got) != 1 || got[0] != "user@some.onion" {
+		t.Fatalf("plain reply parsed as %#v", got)
+	}
+}
