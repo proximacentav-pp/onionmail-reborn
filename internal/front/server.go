@@ -393,14 +393,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if path != "/logon.html" && path != "/web/login" {
-			ok := sameOrigin(r)
-			if path == "/admin" || strings.HasPrefix(path, "/admin/") {
-				ok = sameOriginStrict(r)
-			}
-			if !ok {
-				s.logf("cross-origin POST rejected: %s", path)
-				s.sendHTML(w, r, 403, s.smallPage(ctx, ctx.t("Access denied"), ctx.t("Cross-origin request rejected.")), nil)
-				return
+			// Admin POSTs keep the strict origin check. Proxied vendor
+			// endpoints keep the relaxed check. Webmail forms (/web/*) are
+			// NOT rejected here on an origin mismatch: several real-world
+			// deployments (tor2web gateways, host-rewriting reverse proxies,
+			// sandboxed frames that send "Origin: null") break the naive
+			// Host==Origin comparison, which made /web/send unusable. Every
+			// /web POST handler validates the session-bound CSRF token, so
+			// the token stays the real CSRF defense for those forms.
+			if strings.HasPrefix(path, "/admin") {
+				if !sameOriginStrict(r) {
+					s.logf("cross-origin POST rejected: %s", path)
+					s.sendHTML(w, r, 403, s.smallPage(ctx, ctx.t("Access denied"), ctx.t("Cross-origin request rejected.")), nil)
+					return
+				}
+			} else if !strings.HasPrefix(path, "/web/") {
+				if !sameOrigin(r) {
+					s.logf("cross-origin POST rejected: %s", path)
+					s.sendHTML(w, r, 403, s.smallPage(ctx, ctx.t("Access denied"), ctx.t("Cross-origin request rejected.")), nil)
+					return
+				}
 			}
 		}
 		if s.adminHidden() && (path == "/logon.html" || strings.HasPrefix(path, "/admin")) {
@@ -567,13 +579,39 @@ func sameOriginStrict(r *http.Request) bool {
 }
 
 func sameOriginHeaders(r *http.Request, allowMissing bool) bool {
+	// Candidate hosts the form may legitimately be posted from: the request
+	// Host plus X-Forwarded-Host when a reverse proxy rewrites the Host
+	// header (browsers cannot set X-Forwarded-Host themselves).
+	hosts := []string{r.Host}
+	if xf := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xf != "" {
+		if i := strings.IndexByte(xf, ','); i >= 0 {
+			xf = xf[:i]
+		}
+		hosts = append(hosts, strings.TrimSpace(xf))
+	}
+	norm := func(h string) string {
+		h = strings.ToLower(strings.TrimSpace(h))
+		return strings.TrimSuffix(h, ".")
+	}
+	match := func(u *url.URL) bool {
+		h := norm(u.Host)
+		if h == "" {
+			return false // e.g. "Origin: null" from sandboxed frames
+		}
+		for _, cand := range hosts {
+			if norm(cand) == h {
+				return true
+			}
+		}
+		return false
+	}
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
 		u, err := url.Parse(origin)
-		return err == nil && strings.EqualFold(u.Host, r.Host)
+		return err == nil && match(u)
 	}
 	if ref := strings.TrimSpace(r.Header.Get("Referer")); ref != "" {
 		u, err := url.Parse(ref)
-		return err == nil && strings.EqualFold(u.Host, r.Host)
+		return err == nil && match(u)
 	}
 	return allowMissing
 }
