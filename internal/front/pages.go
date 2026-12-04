@@ -279,6 +279,7 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
   <nav class="nav">
     <a class="` + on("inbox") + `" href="/web/inbox">` + html.EscapeString(ctx.t("Inbox")) + `</a>
     <a class="` + on("sent") + `" href="/web/sent">` + html.EscapeString(ctx.t("Sent")) + `</a>
+    <a class="` + on("spam") + `" href="/web/spam">` + html.EscapeString(ctx.t("Spam")) + `</a>
     <a class="` + on("compose") + `" href="/web/compose">` + html.EscapeString(ctx.t("New message")) + `</a>
   </nav>
   <div class="acc">
@@ -492,6 +493,8 @@ func (s *Server) webGet(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pat
 		s.sendHTML(w, r, 200, s.sentView(ctx, sess, r.URL.Query().Get("id")), nil)
 	case "/web/compose":
 		s.sendHTML(w, r, 200, s.composePage(ctx, sess, r.URL.Query().Get("ok"), ""), nil)
+	case "/web/spam":
+		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, "", "", ""), nil)
 	default:
 		s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Not found."))+`</div>`), nil)
 	}
@@ -601,10 +604,9 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 	if path == "/web/send" {
-		if !sameOrigin(r) {
-			s.sendHTML(w, r, 403, s.composePage(ctx, sess, "", ctx.t("CSRF error.")), nil)
-			return
-		}
+		// CSRF protection is the session-bound token checked below; the
+		// Origin header cannot be trusted behind onion gateways and
+		// host-rewriting proxies (see the POST gate in server.go).
 		var f map[string][]string
 		var att *outboundAttachment
 		maxAtt := s.maxAttachmentBytes()
@@ -721,5 +723,168 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 		s.redirect(w, r, "/web/sent?ok=1", nil)
 		return
 	}
+	if path == "/web/spam" {
+		s.spamPost(ctx, w, r, sess)
+		return
+	}
 	s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Not found."))+`</div>`), nil)
+}
+
+// spamAddrRe matches entries the vendor backend accepts in its spam list:
+// a local part and optionally "@domain", lowercased, no spaces.
+var spamAddrRe = regexp.MustCompile(`^[a-z0-9._-]{2,50}(@[a-z0-9._-]{2,70})?$`)
+
+// spamEntryRe is the broader charset allowed when deleting an existing
+// entry (it is passed back to the backend verbatim).
+var spamEntryRe = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,120}$`)
+
+var spamIndexRe = regexp.MustCompile(`^\d+\s*=\s*`)
+
+// spamEntries normalizes the raw "spam list" reply: skips the backend
+// chatter ("+OK", "Current SPAM list:", "EMPTY SPAM LIST") and strips the
+// optional "N = " index prefix from every entry.
+func spamEntries(lines []string) []string {
+	out := []string{}
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" || l == "." {
+			continue
+		}
+		if strings.HasPrefix(l, "+OK") || strings.HasPrefix(l, "-ERR") {
+			l = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(l, "+OK"), "-ERR"))
+			if l == "" {
+				continue
+			}
+		}
+		if strings.Contains(strings.ToLower(l), "spam list") {
+			continue
+		}
+		l = strings.TrimSpace(spamIndexRe.ReplaceAllString(l, ""))
+		if l == "" {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func (s *Server) spamPage(ctx *reqCtx, sess *Session, note, errMsg, checkResult string) string {
+	entries := []string{}
+	// A missing or unreadable list behaves like an empty one.
+	if lines, err := s.controlListLines("spam list", 10*time.Second); err == nil {
+		entries = spamEntries(lines)
+	}
+	rows := strings.Builder{}
+	if len(entries) == 0 {
+		rows.WriteString(`<div class="row"><div class="from">` + html.EscapeString(ctx.t("Spam list is empty.")) + `</div><div class="subj"></div><div></div><div></div></div>`)
+	} else {
+		for _, e := range entries {
+			rows.WriteString(`<div class="row">
+<div class="from">` + html.EscapeString(e) + `</div>
+<div class="subj"></div>
+<div></div>
+<form method="post" action="/web/spam" style="margin:0">
+<input type="hidden" name="csrf" value="` + html.EscapeString(sess.CSRF) + `">
+<input type="hidden" name="action" value="del">
+<input type="hidden" name="address" value="` + html.EscapeString(e) + `">
+<button class="btn" type="submit">` + html.EscapeString(ctx.t("Delete")) + `</button>
+</form></div>`)
+		}
+	}
+	count := strconv.Itoa(len(entries))
+	body := `<div class="top"><h1>` + html.EscapeString(ctx.t("Spam")) + `</h1>
+<span class="muted">` + html.EscapeString(ctx.tf("Addresses: {n}", map[string]string{"n": count})) + `</span></div>`
+	if note != "" {
+		body += `<div class="ok">` + html.EscapeString(note) + `</div>`
+	}
+	if errMsg != "" {
+		body += `<div class="err">` + html.EscapeString(errMsg) + `</div>`
+	}
+	if checkResult != "" {
+		body += checkResult
+	}
+	body += `
+<div class="card">
+<p class="muted">` + html.EscapeString(ctx.t("The spam list blocks senders at SMTP level.")) + `</p>
+<form method="post" action="/web/spam">
+<input type="hidden" name="csrf" value="` + html.EscapeString(sess.CSRF) + `">
+<input type="hidden" name="action" value="add">
+<label for="spamadd">` + html.EscapeString(ctx.t("Address")) + `</label>
+<input id="spamadd" type="text" name="address" maxlength="120" placeholder="user@some.onion" required>
+<div style="margin-top:12px"><button class="btn" type="submit">` + html.EscapeString(ctx.t("Add")) + `</button></div>
+</form>
+<form method="post" action="/web/spam" style="margin-top:16px">
+<input type="hidden" name="csrf" value="` + html.EscapeString(sess.CSRF) + `">
+<input type="hidden" name="action" value="check">
+<label for="spamcheck">` + html.EscapeString(ctx.t("Check address")) + `</label>
+<input id="spamcheck" type="text" name="address" maxlength="120" placeholder="user@some.onion" required>
+<div style="margin-top:12px"><button class="btn" type="submit">` + html.EscapeString(ctx.t("Check")) + `</button></div>
+</form>
+</div>
+<div class="list">` + rows.String() + `</div>`
+	return s.pageShell(ctx, sess, "spam", body)
+}
+
+func (s *Server) spamPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, sess *Session) {
+	f := s.form(r)
+	if firstVal(f, "csrf") != sess.CSRF {
+		s.sendHTML(w, r, 403, s.spamPage(ctx, sess, "", ctx.t("CSRF error."), ""), nil)
+		return
+	}
+	action := firstVal(f, "action")
+	addr := strings.ToLower(strings.TrimSpace(firstVal(f, "address")))
+	if addr == "" || (action == "add" && !spamAddrRe.MatchString(addr)) {
+		s.sendHTML(w, r, 400, s.spamPage(ctx, sess, "", ctx.t("Invalid address."), ""), nil)
+		return
+	}
+	if action != "add" && action != "del" && action != "check" {
+		s.sendHTML(w, r, 400, s.spamPage(ctx, sess, "", ctx.t("Not found."), ""), nil)
+		return
+	}
+	if action != "add" && !spamEntryRe.MatchString(addr) {
+		s.sendHTML(w, r, 400, s.spamPage(ctx, sess, "", ctx.t("Invalid address."), ""), nil)
+		return
+	}
+	switch action {
+	case "add":
+		reply, err := s.controlCommand("spam add "+addr, 10*time.Second)
+		if err != nil || strings.HasPrefix(reply, "-ERR") {
+			// The list may not exist yet; create it and retry once.
+			if _, cerr := s.controlCommand("spam create", 10*time.Second); cerr == nil {
+				reply, err = s.controlCommand("spam add "+addr, 10*time.Second)
+			}
+		}
+		if err != nil {
+			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": err.Error()}), ""), nil)
+			return
+		}
+		if strings.HasPrefix(reply, "-ERR") {
+			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": strings.TrimSpace(strings.TrimPrefix(reply, "-ERR"))}), ""), nil)
+			return
+		}
+		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, ctx.t("Added to the spam list."), "", ""), nil)
+	case "del":
+		reply, err := s.controlCommand("spam del "+addr, 10*time.Second)
+		if err != nil {
+			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": err.Error()}), ""), nil)
+			return
+		}
+		if strings.HasPrefix(reply, "-ERR") {
+			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": strings.TrimSpace(strings.TrimPrefix(reply, "-ERR"))}), ""), nil)
+			return
+		}
+		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, ctx.t("Removed from the spam list."), "", ""), nil)
+	case "check":
+		reply, err := s.controlCommand("spam check "+addr, 10*time.Second)
+		if err != nil {
+			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": err.Error()}), ""), nil)
+			return
+		}
+		res := strings.TrimSpace(strings.TrimPrefix(reply, "+OK"))
+		if res == "" {
+			res = reply
+		}
+		box := `<div class="card"><p>` + html.EscapeString(ctx.tf("Spam check for {addr}: {r}", map[string]string{"addr": addr, "r": res})) + `</p></div>`
+		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, "", "", box), nil)
+	}
 }
