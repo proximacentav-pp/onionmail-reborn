@@ -170,6 +170,32 @@ fi
 MAILDIR="/var/onionmail/${NICK}"
 SERVERS_CONF="/etc/onionmail/servers.d/1-${NICK}.conf"
 
+# `om setup` renames the server config, maildir and hidden service dir when
+# the hidden name (NICK) changes. If the values saved by `om setup` could not
+# be read at boot (om __boot-env failed, om.json lost, ...), the stale NICK
+# from .env would point to non-existent paths: the container would treat
+# itself as unconfigured, regenerate the server (duplicate servers.d entries,
+# a new onion address, rotated sysop credentials) and could end up in a
+# restart loop. Recover instead: reuse the maildir that actually holds a
+# generated server.
+if [ ! -f "${MAILDIR}/server.bin" ]; then
+  for d in /var/onionmail/*/; do
+    [ -d "$d" ] || continue
+    alt_maildir="${d%/}"
+    [ -f "${alt_maildir}/server.bin" ] || continue
+    alt_nick="$(basename "$alt_maildir")"
+    if [ "$alt_nick" != "$NICK" ]; then
+      log "WARNING: NICK '${NICK}' (from .env) does not match the existing mail server data"
+      log "WARNING: reusing NICK '${alt_nick}' (run 'om setup' to rename it properly)"
+      NICK="$alt_nick"
+      MAILDIR="$alt_maildir"
+      SERVERS_CONF="/etc/onionmail/servers.d/1-${NICK}.conf"
+      HS_DIR="/var/lib/onionmail/HiddenServiceDir-1-${NICK}"
+    fi
+    break
+  done
+fi
+
 if [ "$TOR_MODE" = "external" ]; then
   log "external Tor mode: the container's tor is disabled"
   if [ -z "$TOR_IP" ]; then
@@ -403,12 +429,17 @@ elif [ ! -f "${MAILDIR}/server.bin" ]; then
 
   if [ ! -f "${MAILDIR}/server.bin" ]; then
     log "FATAL: server generation failed; see /var/log/onionmail/server-gen.log"
-    exit 1
+    log "WARNING: staying up in front-only mode instead of exiting (an exit here would restart-loop the container)"
+    log "WARNING: fix the configuration ('om setup' or .env) and restart the container"
+    ONION_UNSET=1
+    KEEP_ALIVE=1
+    OM_PID=""
+  else
+    chmod 600 "${MAILDIR}/sysop.txt" "${MAILDIR}/keyblock.txt" 2>/dev/null || true
+    log "server generated"
+    log "sysop credentials: ${MAILDIR}/sysop.txt (keep them offline)"
+    log "recovery keyblock:  ${MAILDIR}/keyblock.txt (keep it offline)"
   fi
-  chmod 600 "${MAILDIR}/sysop.txt" "${MAILDIR}/keyblock.txt" 2>/dev/null || true
-  log "server generated"
-  log "sysop credentials: ${MAILDIR}/sysop.txt (keep them offline)"
-  log "recovery keyblock:  ${MAILDIR}/keyblock.txt (keep it offline)"
 fi
 
 # ---- operator policy: built-in HTTP, voucher registration, limits ----------
