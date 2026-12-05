@@ -1,6 +1,7 @@
 package omtui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -50,7 +51,7 @@ func Run(st omcore.State, b *olang.Bundle) int {
 		lang = "en"
 	}
 	u := &UI{st: st, lang: lang, b: b, msgOK: true,
-		cats: []string{"1. Main", "2. Admin access", "3. Limits", "4. Server friends", "5. Registration", "6. Tor", "7. Design", "8. ControlPort"}}
+		cats: []string{"1. Main", "2. Admin access", "3. Limits", "4. Server friends", "5. Registration", "6. Tor", "7. Design", "8. ControlPort", "9. Backups"}}
 	if !u.setupTerm() {
 		fmt.Fprintln(os.Stderr, "om setup: cannot configure the terminal")
 		return 1
@@ -117,6 +118,14 @@ func Run(st omcore.State, b *olang.Bundle) int {
 					u.sel = len(items) - 1
 				}
 				u.handle(items[u.sel])
+			}
+		case "text: ":
+			// Space deletes the selected backup after confirmation.
+			if u.cat == 8 {
+				items := u.items()
+				if len(items) > 0 && u.sel < len(items) && items[u.sel].kind == "backup" {
+					u.backupDelete(items[u.sel].key)
+				}
 			}
 		}
 	}
@@ -337,7 +346,7 @@ func (u *UI) draw() {
 	}
 	narrow := u.cols < 120
 	if narrow {
-		groups := [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7}}
+		groups := [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7, 8}}
 		for row, group := range groups {
 			x := 2
 			for _, i := range group {
@@ -372,6 +381,9 @@ func (u *UI) draw() {
 	}
 	fh := u.rows - 1
 	footer := "  ↑↓/Tab  Enter  Ctrl+S " + u.t("Save") + "  Ctrl+C " + u.t("Cancel")
+	if u.cat == 8 {
+		footer += "  " + u.t("Space: delete   Enter: restore")
+	}
 	if u.cat == 7 {
 		items := u.items()
 		if len(items) > 0 && u.sel < len(items) && items[u.sel].key == "control_root_password" {
@@ -496,6 +508,18 @@ func (u *UI) items() []item {
 			item{"Connect via unencrypted telnet", "action", "control_connect_plain"},
 			item{"Save", "action", "save"},
 		)
+	case 8:
+		out := []item{
+			{"Create backup (+)", "action", "backup_create"},
+			{"Add backup from path", "action", "backup_add"},
+		}
+		for _, b := range omcore.BackupList() {
+			out = append(out, item{b.Name, "backup", b.Name})
+		}
+		if len(out) == 2 {
+			out = append(out, item{"No backups.", "info", "backup_empty"})
+		}
+		return out
 	}
 	tor := omcore.Obj(st, "tor")
 	out := []item{{"Tor mode", "choice", "tor_mode"}}
@@ -513,6 +537,13 @@ func (u *UI) valueFor(it item) string {
 	switch it.kind {
 	case "action":
 		return ""
+	case "backup":
+		for _, b := range omcore.BackupList() {
+			if b.Name == it.key {
+				return b.Created.Format("02.01.06 15:04") + "  " + humanSize(b.Size)
+			}
+		}
+		return ""
 	case "logo":
 		key := "logo"
 		if it.key == "small_logo_status" {
@@ -524,6 +555,9 @@ func (u *UI) valueFor(it item) string {
 		}
 		return u.t("Custom") + ": " + baseName(logo)
 	case "info":
+		if it.key == "backup_empty" {
+			return ""
+		}
 		if it.key == "control_ssh_key_info" {
 			if fp, ok := omcore.ControlSSHClientKeyInfo(); ok {
 				return fp
@@ -647,6 +681,72 @@ func (u *UI) onOff(v bool) string {
 		return u.t("ON")
 	}
 	return u.t("OFF")
+}
+
+func humanSize(n int64) string {
+	switch {
+	case n >= 1024*1024*1024:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+	case n >= 1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	case n >= 1024:
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
+// backupErrMsg maps omcore backup errors to translated UI messages.
+func (u *UI) backupErrMsg(err error) string {
+	switch {
+	case errors.Is(err, omcore.ErrBackupNameInvalid):
+		return u.t("Invalid backup name characters")
+	case errors.Is(err, omcore.ErrBackupExists):
+		return u.t("Name already used")
+	case errors.Is(err, omcore.ErrBackupNotFound):
+		return u.t("Backup file not found")
+	case errors.Is(err, omcore.ErrBackupInvalid):
+		return u.t("Invalid backup archive")
+	}
+	return err.Error()
+}
+
+func (u *UI) backupCreate(name string) {
+	u.paint(u.rows, 2, u.t("Working..."))
+	fmt.Print("\x1b[0m")
+	path, err := omcore.BackupCreate(name)
+	if err != nil {
+		u.setMsg(u.backupErrMsg(err), false)
+		return
+	}
+	u.sel = 0
+	u.setMsg(u.t("Backup created")+": "+baseName(path), true)
+}
+
+func (u *UI) backupAdd(path string) {
+	u.paint(u.rows, 2, u.t("Working..."))
+	fmt.Print("\x1b[0m")
+	p, err := omcore.BackupAdd(path)
+	if err != nil {
+		u.setMsg(u.backupErrMsg(err), false)
+		return
+	}
+	u.sel = 0
+	u.setMsg(u.t("Backup added")+": "+baseName(p), true)
+}
+
+func (u *UI) backupDelete(name string) {
+	if !u.confirm(u.t("Delete this backup?")) {
+		return
+	}
+	if err := omcore.BackupDelete(name); err != nil {
+		u.setMsg(u.backupErrMsg(err), false)
+		return
+	}
+	if u.sel >= len(u.items()) {
+		u.sel = max(0, len(u.items())-1)
+	}
+	u.setMsg(u.t("Backup deleted")+": "+name, true)
 }
 func baseName(p string) string {
 	p = strings.TrimRight(p, "/")
@@ -1427,6 +1527,16 @@ func (u *UI) handle(it item) {
 			}
 		case "vouchers":
 			u.voucherScreen()
+		case "backup_create":
+			v := u.edit("Backup name", "", false)
+			if v != nil {
+				u.backupCreate(*v)
+			}
+		case "backup_add":
+			v := u.edit("Backup path", "", false)
+			if v != nil {
+				u.backupAdd(*v)
+			}
 		case "control_connect_enc":
 			u.controlPortScreen(true)
 		case "control_connect_plain":
@@ -1480,6 +1590,23 @@ func (u *UI) handle(it item) {
 			}
 			u.st["friends"] = out
 			u.setMsg(u.t("Saved."), true)
+		}
+	case "backup":
+		// Enter rolls the server back to this backup after confirmation.
+		if u.confirm(u.t("Restore from this backup?")) {
+			u.paint(u.rows, 2, u.t("Working..."))
+			fmt.Print("\x1b[0m")
+			if err := omcore.BackupRestore(it.key); err != nil {
+				u.setMsg(u.backupErrMsg(err), false)
+				return
+			}
+			// The archive contains an older om.json: reload the state.
+			u.st = omcore.LoadState()
+			u.sel = 0
+			u.setMsg(u.t("Backup restored")+": "+it.key, true)
+			if u.confirm(u.t("Restart now?")) {
+				omcore.Restart()
+			}
 		}
 	case "bool":
 		u.toggleBool(it)
