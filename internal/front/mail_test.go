@@ -1,6 +1,7 @@
 package front
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -114,6 +115,40 @@ func TestCharsetReaderCP1252(t *testing.T) {
 	b, _ = io.ReadAll(r)
 	if got := string(b); got != "\u0080A" {
 		t.Fatalf("latin1 decode = %q", got)
+	}
+}
+
+func TestSpamMatches(t *testing.T) {
+	cases := []struct {
+		entry, from string
+		want        bool
+	}{
+		{"user@some.onion", "user@some.onion", true},
+		{"user@some.onion", "User@Some.Onion", true},
+		{"*@spam000.onion", "anyone@spam000.onion", true},
+		{"spam000.onion", "anyone@spam000.onion", true},
+		{"user@some.onion", "other@some.onion", false},
+		{"*@other.onion", "user@some.onion", false},
+		{"", "user@some.onion", false},
+		{"user@some.onion", "plain", false},
+	}
+	for _, c := range cases {
+		if got := spamMatches(c.entry, c.from); got != c.want {
+			t.Fatalf("spamMatches(%q, %q) = %v, want %v", c.entry, c.from, got, c.want)
+		}
+	}
+}
+
+func TestSpamRecognized(t *testing.T) {
+	entries := []string{"user@some.onion", "*@spam000.onion"}
+	items := []map[string]any{
+		{"n": 1, "from": "User <user@some.onion>"},
+		{"n": 2, "from": "friend@ok.onion"},
+		{"n": 3, "from": "bot@spam000.onion"},
+	}
+	got := spamRecognized(entries, items)
+	if len(got) != 2 || fmt.Sprint(got[0]["n"]) != "1" || fmt.Sprint(got[1]["n"]) != "3" {
+		t.Fatalf("spamRecognized = %#v", got)
 	}
 }
 

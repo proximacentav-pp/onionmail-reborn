@@ -494,7 +494,7 @@ func (s *Server) webGet(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pat
 	case "/web/compose":
 		s.sendHTML(w, r, 200, s.composePage(ctx, sess, r.URL.Query().Get("ok"), ""), nil)
 	case "/web/spam":
-		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, "", "", ""), nil)
+		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, r.URL.Query().Get("ok") != ""), nil)
 	default:
 		s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Not found."))+`</div>`), nil)
 	}
@@ -723,22 +723,52 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 		s.redirect(w, r, "/web/sent?ok=1", nil)
 		return
 	}
-	if path == "/web/spam" {
-		s.spamPost(ctx, w, r, sess)
-		return
-	}
 	s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Not found."))+`</div>`), nil)
 }
 
-// spamAddrRe matches entries the vendor backend accepts in its spam list:
-// a local part and optionally "@domain", lowercased, no spaces.
-var spamAddrRe = regexp.MustCompile(`^[a-z0-9._-]{2,50}(@[a-z0-9._-]{2,70})?$`)
-
-// spamEntryRe is the broader charset allowed when deleting an existing
-// entry (it is passed back to the backend verbatim).
-var spamEntryRe = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,120}$`)
-
 var spamIndexRe = regexp.MustCompile(`^\d+\s*=\s*`)
+
+// spamMatches reports whether an entry of the backend spam list blocks the
+// given sender address, following the vendor backend semantics: an exact
+// address match or a whole-domain match ("*@domain", also accepted written
+// as a bare domain).
+func spamMatches(entry, from string) bool {
+	entry = strings.ToLower(strings.TrimSpace(entry))
+	from = strings.ToLower(strings.TrimSpace(from))
+	if entry == "" || from == "" {
+		return false
+	}
+	if entry == from {
+		return true
+	}
+	at := strings.LastIndexByte(from, '@')
+	if at < 0 {
+		return false
+	}
+	domain := from[at+1:]
+	return entry == "*@"+domain || entry == domain
+}
+
+// spamRecognized filters mailbox items down to the messages whose sender is
+// on the backend spam list, i.e. the messages OnionMail treats as spam.
+func spamRecognized(entries []string, items []map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, it := range items {
+		from := strings.ToLower(fmt.Sprint(it["from"]))
+		if i := strings.IndexByte(from, '<'); i >= 0 {
+			if j := strings.IndexByte(from[i:], '>'); j > 0 {
+				from = from[i+1 : i+j]
+			}
+		}
+		for _, e := range entries {
+			if spamMatches(e, from) {
+				out = append(out, it)
+				break
+			}
+		}
+	}
+	return out
+}
 
 // spamEntries normalizes the raw "spam list" reply: skips the backend
 // chatter ("+OK", "Current SPAM list:", "EMPTY SPAM LIST") and strips the
@@ -768,123 +798,75 @@ func spamEntries(lines []string) []string {
 	return out
 }
 
-func (s *Server) spamPage(ctx *reqCtx, sess *Session, note, errMsg, checkResult string) string {
+// spamPage renders the webmail Spam tab. The list itself is read-only:
+// like in the original OnionMail the spam list is edited only through the
+// ControlPort (telnet: "spam add <address>" / "spam del <entry>"). When ok
+// is set the tab shows the mailbox messages recognized as spam (senders on
+// the spam list); otherwise it shows the list itself plus the OK button.
+func (s *Server) spamPage(ctx *reqCtx, sess *Session, msgs bool) string {
 	entries := []string{}
 	// A missing or unreadable list behaves like an empty one.
 	if lines, err := s.controlListLines("spam list", 10*time.Second); err == nil {
 		entries = spamEntries(lines)
 	}
-	rows := strings.Builder{}
+	listRows := strings.Builder{}
 	if len(entries) == 0 {
-		rows.WriteString(`<div class="row"><div class="from">` + html.EscapeString(ctx.t("Spam list is empty.")) + `</div><div class="subj"></div><div></div><div></div></div>`)
+		listRows.WriteString(`<div class="row"><div class="from">` + html.EscapeString(ctx.t("Spam list is empty.")) + `</div><div class="subj"></div><div></div><div></div></div>`)
 	} else {
 		for _, e := range entries {
-			rows.WriteString(`<div class="row">
+			listRows.WriteString(`<div class="row">
 <div class="from">` + html.EscapeString(e) + `</div>
 <div class="subj"></div>
-<div></div>
-<form method="post" action="/web/spam" style="margin:0">
-<input type="hidden" name="csrf" value="` + html.EscapeString(sess.CSRF) + `">
-<input type="hidden" name="action" value="del">
-<input type="hidden" name="address" value="` + html.EscapeString(e) + `">
-<button class="btn" type="submit">` + html.EscapeString(ctx.t("Delete")) + `</button>
-</form></div>`)
+<div></div><div></div></div>`)
 		}
 	}
-	count := strconv.Itoa(len(entries))
-	body := `<div class="top"><h1>` + html.EscapeString(ctx.t("Spam")) + `</h1>
-<span class="muted">` + html.EscapeString(ctx.tf("Addresses: {n}", map[string]string{"n": count})) + `</span></div>`
-	if note != "" {
-		body += `<div class="ok">` + html.EscapeString(note) + `</div>`
-	}
-	if errMsg != "" {
-		body += `<div class="err">` + html.EscapeString(errMsg) + `</div>`
-	}
-	if checkResult != "" {
-		body += checkResult
-	}
-	body += `
+	listBlock := `
 <div class="card">
 <p class="muted">` + html.EscapeString(ctx.t("The spam list blocks senders at SMTP level.")) + `</p>
-<form method="post" action="/web/spam">
-<input type="hidden" name="csrf" value="` + html.EscapeString(sess.CSRF) + `">
-<input type="hidden" name="action" value="add">
-<label for="spamadd">` + html.EscapeString(ctx.t("Address")) + `</label>
-<input id="spamadd" type="text" name="address" maxlength="120" placeholder="user@some.onion" required>
-<div style="margin-top:12px"><button class="btn" type="submit">` + html.EscapeString(ctx.t("Add")) + `</button></div>
-</form>
-<form method="post" action="/web/spam" style="margin-top:16px">
-<input type="hidden" name="csrf" value="` + html.EscapeString(sess.CSRF) + `">
-<input type="hidden" name="action" value="check">
-<label for="spamcheck">` + html.EscapeString(ctx.t("Check address")) + `</label>
-<input id="spamcheck" type="text" name="address" maxlength="120" placeholder="user@some.onion" required>
-<div style="margin-top:12px"><button class="btn" type="submit">` + html.EscapeString(ctx.t("Check")) + `</button></div>
-</form>
+<p class="muted">` + html.EscapeString(ctx.t("The spam list is edited only via the ControlPort (spam add / spam del), as before.")) + `</p>
 </div>
-<div class="list">` + rows.String() + `</div>`
-	return s.pageShell(ctx, sess, "spam", body)
-}
+<div class="list">` + listRows.String() + `</div>`
+	okBtn := `<a class="btn" href="/web/spam?ok=1">` + html.EscapeString(ctx.t("OK")) + `</a>`
 
-func (s *Server) spamPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, sess *Session) {
-	f := s.form(r)
-	if firstVal(f, "csrf") != sess.CSRF {
-		s.sendHTML(w, r, 403, s.spamPage(ctx, sess, "", ctx.t("CSRF error."), ""), nil)
-		return
+	var body string
+	if !msgs {
+		body = `<div class="top"><h1>` + html.EscapeString(ctx.t("Spam")) + `</h1>
+<span class="muted">` + html.EscapeString(ctx.tf("Addresses: {n}", map[string]string{"n": strconv.Itoa(len(entries))})) + `</span></div>` + listBlock + `
+<div style="margin-top:16px">` + okBtn + `</div>`
+		return s.pageShell(ctx, sess, "spam", body)
 	}
-	action := firstVal(f, "action")
-	addr := strings.ToLower(strings.TrimSpace(firstVal(f, "address")))
-	if addr == "" || (action == "add" && !spamAddrRe.MatchString(addr)) {
-		s.sendHTML(w, r, 400, s.spamPage(ctx, sess, "", ctx.t("Invalid address."), ""), nil)
-		return
+
+	// Messages view: mailbox messages recognized as spam.
+	header := `<div class="top"><h1>` + html.EscapeString(ctx.t("Spam")) + `</h1>
+<span class="muted">` + html.EscapeString(ctx.t("Recognized as spam")) + `</span></div>`
+	items, err := s.inboxItems(sess.User, sess.POP3, 300)
+	if err != nil {
+		header += `<div class="err">` + html.EscapeString(ctx.tf("Could not open mailbox: {err}", map[string]string{"err": err.Error()})) + `</div>`
+		items = nil
 	}
-	if action != "add" && action != "del" && action != "check" {
-		s.sendHTML(w, r, 400, s.spamPage(ctx, sess, "", ctx.t("Not found."), ""), nil)
-		return
+	spam := spamRecognized(entries, items)
+	rows := strings.Builder{}
+	if len(spam) == 0 {
+		rows.WriteString(`<div class="row"><div class="from">` + html.EscapeString(ctx.t("No messages recognized as spam.")) + `</div><div class="subj"></div><div></div><div></div></div>`)
+	} else {
+		for _, it := range spam {
+			n := it["n"]
+			fmt.Fprintf(&rows, `<a class="row" href="/web/message?n=%v">
+<div class="from">%s</div>
+<div class="subj">%s%s</div>
+<div class="date">%s</div>
+<div class="size">%s</div></a>`, n, html.EscapeString(fmt.Sprint(it["from"])), html.EscapeString(fmt.Sprint(it["subject"])),
+				pgpBadge(ctx, fmt.Sprint(it["pgp"])), html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
+		}
 	}
-	if action != "add" && !spamEntryRe.MatchString(addr) {
-		s.sendHTML(w, r, 400, s.spamPage(ctx, sess, "", ctx.t("Invalid address."), ""), nil)
-		return
+	blocked := ""
+	if st := s.controlStat(10 * time.Second); st != nil {
+		if v := fmt.Sprint(st["Spam-Blocked"]); v != "" && v != "<nil>" {
+			blocked = `<div class="card"><p class="muted">` + html.EscapeString(ctx.tf("Messages blocked by the server as spam: {n}", map[string]string{"n": v})) + `</p></div>`
+		}
 	}
-	switch action {
-	case "add":
-		reply, err := s.controlCommand("spam add "+addr, 10*time.Second)
-		if err != nil || strings.HasPrefix(reply, "-ERR") {
-			// The list may not exist yet; create it and retry once.
-			if _, cerr := s.controlCommand("spam create", 10*time.Second); cerr == nil {
-				reply, err = s.controlCommand("spam add "+addr, 10*time.Second)
-			}
-		}
-		if err != nil {
-			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": err.Error()}), ""), nil)
-			return
-		}
-		if strings.HasPrefix(reply, "-ERR") {
-			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": strings.TrimSpace(strings.TrimPrefix(reply, "-ERR"))}), ""), nil)
-			return
-		}
-		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, ctx.t("Added to the spam list."), "", ""), nil)
-	case "del":
-		reply, err := s.controlCommand("spam del "+addr, 10*time.Second)
-		if err != nil {
-			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": err.Error()}), ""), nil)
-			return
-		}
-		if strings.HasPrefix(reply, "-ERR") {
-			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": strings.TrimSpace(strings.TrimPrefix(reply, "-ERR"))}), ""), nil)
-			return
-		}
-		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, ctx.t("Removed from the spam list."), "", ""), nil)
-	case "check":
-		reply, err := s.controlCommand("spam check "+addr, 10*time.Second)
-		if err != nil {
-			s.sendHTML(w, r, 502, s.spamPage(ctx, sess, "", ctx.tf("Control error: {err}", map[string]string{"err": err.Error()}), ""), nil)
-			return
-		}
-		res := strings.TrimSpace(strings.TrimPrefix(reply, "+OK"))
-		if res == "" {
-			res = reply
-		}
-		box := `<div class="card"><p>` + html.EscapeString(ctx.tf("Spam check for {addr}: {r}", map[string]string{"addr": addr, "r": res})) + `</p></div>`
-		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, "", "", box), nil)
-	}
+	body = header + `
+<div class="list">` + rows.String() + `</div>` + blocked + `
+<div style="margin-top:16px"><a class="btn ghost small" href="/web/spam">&larr; ` + html.EscapeString(ctx.t("Spam list")) + `</a></div>` + listBlock
+	return s.pageShell(ctx, sess, "spam", body)
 }
