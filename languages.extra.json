@@ -32,5 +32,115 @@
       "No messages recognized as spam.": "No hay mensajes reconocidos como spam.",
       "Messages blocked by the server as spam: {n}": "Mensajes bloqueados por el servidor como spam: {n}"
     }
+  },
+  "om": {
+    "9. Backups": {
+      "de": "9. Backups",
+      "fr": "9. Sauvegardes",
+      "ru": "9. Бэкапы",
+      "es": "9. Copias de seguridad"
+    },
+    "Create backup (+)": {
+      "de": "Backup erstellen (+)",
+      "fr": "Créer une sauvegarde (+)",
+      "ru": "Создать бэкап (+)",
+      "es": "Crear copia de seguridad (+)"
+    },
+    "Add backup from path": {
+      "de": "Backup aus Pfad hinzufügen",
+      "fr": "Ajouter une sauvegarde depuis un chemin",
+      "ru": "Добавить бэкап по пути",
+      "es": "Añadir copia de seguridad por ruta"
+    },
+    "Backup name": {
+      "de": "Backup-Name",
+      "fr": "Nom de la sauvegarde",
+      "ru": "Имя бэкапа",
+      "es": "Nombre de la copia"
+    },
+    "Backup path": {
+      "de": "Pfad zum Backup",
+      "fr": "Chemin de la sauvegarde",
+      "ru": "Путь до бэкапа",
+      "es": "Ruta de la copia"
+    },
+    "No backups.": {
+      "de": "Keine Backups.",
+      "fr": "Aucune sauvegarde.",
+      "ru": "Бэкапов нет.",
+      "es": "No hay copias de seguridad."
+    },
+    "Delete this backup?": {
+      "de": "Dieses Backup löschen?",
+      "fr": "Supprimer cette sauvegarde ?",
+      "ru": "Удалить этот бэкап?",
+      "es": "¿Eliminar esta copia de seguridad?"
+    },
+    "Restore from this backup?": {
+      "de": "Auf dieses Backup zurücksetzen?",
+      "fr": "Restaurer cette sauvegarde ?",
+      "ru": "Откатиться на этот бэкап?",
+      "es": "¿Restaurar esta copia de seguridad?"
+    },
+    "Backup created": {
+      "de": "Backup erstellt",
+      "fr": "Sauvegarde créée",
+      "ru": "Бэкап создан",
+      "es": "Copia de seguridad creada"
+    },
+    "Backup added": {
+      "de": "Backup hinzugefügt",
+      "fr": "Sauvegarde ajoutée",
+      "ru": "Бэкап добавлен",
+      "es": "Copia de seguridad añadida"
+    },
+    "Backup deleted": {
+      "de": "Backup gelöscht",
+      "fr": "Sauvegarde supprimée",
+      "ru": "Бэкап удалён",
+      "es": "Copia de seguridad eliminada"
+    },
+    "Backup restored": {
+      "de": "Backup wiederhergestellt",
+      "fr": "Sauvegarde restaurée",
+      "ru": "Бэкап восстановлен",
+      "es": "Copia de seguridad restaurada"
+    },
+    "Invalid backup name characters": {
+      "de": "Ungültige Zeichen im Backup-Namen",
+      "fr": "Caractères invalides dans le nom de la sauvegarde",
+      "ru": "Недопустимые символы в имени бэкапа",
+      "es": "Caracteres no válidos en el nombre de la copia"
+    },
+    "Name already used": {
+      "de": "Name bereits vergeben",
+      "fr": "Nom déjà utilisé",
+      "ru": "Имя уже занято",
+      "es": "Nombre ya ocupado"
+    },
+    "Backup file not found": {
+      "de": "Backup-Datei nicht gefunden",
+      "fr": "Fichier de sauvegarde introuvable",
+      "ru": "Файл бэкапа не найден",
+      "es": "Archivo de copia de seguridad no encontrado"
+    },
+    "Invalid backup archive": {
+      "de": "Ungültiges Backup-Archiv",
+      "fr": "Archive de sauvegarde invalide",
+      "ru": "Недопустимый архив бэкапа",
+      "es": "Archivo de copia de seguridad no válido"
+    },
+    "Space: delete   Enter: restore": {
+      "de": "Leertaste: löschen   Enter: wiederherstellen",
+      "fr": "Espace : supprimer   Entrée : restaurer",
+      "ru": "Пробел: удалить   Enter: восстановить",
+      "es": "Espacio: eliminar   Entrar: restaurar"
+    },
+    "Restart now?": {
+      "de": "Jetzt neu starten?",
+      "fr": "Redémarrer maintenant ?",
+      "ru": "Перезапустить сейчас?",
+      "es": "¿Reiniciar ahora?"
+    }
   }
 }
