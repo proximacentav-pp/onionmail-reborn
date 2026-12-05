@@ -51,6 +51,7 @@ COPY --from=build /out/om /usr/local/bin/om
 COPY --from=build /out/om-front /usr/local/bin/om-front
 COPY --from=build /out/om-voucher /usr/local/bin/om-voucher
 COPY languages.json /usr/local/share/onionmail/languages.json
+COPY languages.extra.json /usr/local/share/onionmail/languages.extra.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/om /usr/local/bin/om-front /usr/local/bin/om-voucher \
  && mkdir -p /var/log/onionmail /var/lib/onionmail /var/onionmail \

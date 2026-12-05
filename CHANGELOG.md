@@ -20,7 +20,10 @@
   отправителей из спам-листа (точный адрес, `*@домен` или `домен`) и
   счётчик `Spam-Blocked` сервера. Многострочный ответ ControlPort читает
   хелпер `controlListLines` (формат `+OK`, строки, `.`).
-- Переводы новых строк веб-почты на de/fr/ru/es в `languages.json`.
+- Переводы новых строк веб-почты на de/fr/ru/es: файл переопределения
+  `languages.extra.json` (кладётся рядом с `languages.json`; olang
+  применяет его автоматически, так что небольшие правки переводов больше
+  не требуют перезаписи основного файла переводов).
 - Passwordless `sudo` для `debian-onionmail` в Docker-образе: административные
   команды (`om setup`, `om controlport ...`) выполняются через `sudo om ...`
   без пароля. Пароль root в образе заблокирован (стандарт Debian), поэтому
@@ -56,7 +59,7 @@
   (`core_up`), onion-адресом, админкой и аптаймом; обычный `/healthz`
   работает как раньше (только доступность front).
 - Корректное декодирование `windows-1252` / `cp1252` в письмах (раньше
-  обрабатывалось как latin1, символы 0x80–0x9F — «евро», «»», тире —
+  обрабатывалось как latin1, символы 0x80–0x9F — «евро», «»", тире —
   декодировались неверно).
 - Заголовок `X-Forwarded-For` передаётся в upstream HTTP OnionMail.
 - Плавная остановка HTTP-сервера front по SIGTERM/SIGINT (graceful
@@ -177,12 +180,9 @@
 
 ### Добавлено
 - Поддержка bridge-сети через `docker-compose.bridge.yml` и переменную
-  `WEB_BIND` (коммит «Add configurable web bind for bridge networking»).
-- Локальный placeholder-onion адрес, когда Tor отключён (коммит
-  «Generate local placeholder onion when Tor is disabled»).
-- Front продолжает работать, если ядро OnionMail не поднялось за отведённое
-  время (коммит «Keep front running when core startup times out»).
-
+  `WEB_BIND` (коммит «Add configurable web bind for bridge networking»).\n- Локальный placeholder-onion адрес, когда Tor отключён (коммит
+  «Generate local placeholder onion when Tor is disabled»).\n- Front продолжает работать, если ядро OnionMail не поднялось за отведённое
+  время (коммит «Keep front running when core startup times out»).\n
 ## [reborn0.5 и ранее]
 
 - См. историю коммитов; первые релизы серии beta 0.5 — переработанный

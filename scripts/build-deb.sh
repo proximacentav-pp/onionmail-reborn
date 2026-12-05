@@ -65,6 +65,7 @@ build_arch() {
 	install -Dm0755 "$WORK/bin/om-front" "$WORK/pkg/usr/bin/om-front"
 	install -Dm0755 "$WORK/bin/om-voucher" "$WORK/pkg/usr/bin/om-voucher"
 	install -Dm0644 languages.json "$WORK/pkg/usr/share/onionmail/languages.json"
+	install -Dm0644 languages.extra.json "$WORK/pkg/usr/share/onionmail/languages.extra.json"
 	install -Dm0644 packaging/onionmail-front.service "$WORK/pkg/lib/systemd/system/onionmail-front.service"
 	install -Dm0644 packaging/onionmail-reborn.default "$WORK/pkg/etc/default/onionmail-reborn"
 
