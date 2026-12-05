@@ -203,7 +203,8 @@
 - Поддержка bridge-сети через `docker-compose.bridge.yml` и переменную
   `WEB_BIND` (коммит «Add configurable web bind for bridge networking»).\n- Локальный placeholder-onion адрес, когда Tor отключён (коммит
   «Generate local placeholder onion when Tor is disabled»).\n- Front продолжает работать, если ядро OnionMail не поднялось за отведённое
-  время (коммит «Keep front running when core startup times out»).\n## [reborn0.5 и ранее]
+  время (коммит «Keep front running when core startup times out»).\n
+## [reborn0.5 и ранее]
 
 - См. историю коммитов; первые релизы серии beta 0.5 — переработанный
   веб-интерфейс, админ-панель, локализация на 5 языков, темы, ваучеры.
