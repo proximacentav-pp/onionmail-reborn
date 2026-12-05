@@ -269,9 +269,10 @@ CHANGELOG.md                  история изменений
 ## Скриншоты
 --- главный экран ---
 ![главный экран](main-page.png)
---- настройки в tui (фиолетовые)---
+---  настройки в tui (фиолетовые)---
 ![настройка tui](om-setup.png)
---- панель по /admin/server.html
+---  панель по /admin/server.html
 ![админ панель](ap.png)
---- панель по /admin/index.html
+---  панель по /admin/index.html
 ![админ панель](ap1.png)
+
