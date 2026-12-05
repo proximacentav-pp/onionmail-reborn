@@ -52,6 +52,8 @@ COPY --from=build /out/om-front /usr/local/bin/om-front
 COPY --from=build /out/om-voucher /usr/local/bin/om-voucher
 COPY languages.json /usr/local/share/onionmail/languages.json
 COPY languages.extra.json /usr/local/share/onionmail/languages.extra.json
+# GPL-3 section 4: the conveyed image carries the license text and notices.
+COPY LICENSE NOTICE /usr/share/doc/onionmail-reborn/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/om /usr/local/bin/om-front /usr/local/bin/om-voucher \
  && mkdir -p /var/log/onionmail /var/lib/onionmail /var/onionmail \
@@ -69,7 +71,8 @@ EXPOSE 25 110 80 18000 18001
 
 LABEL org.opencontainers.image.title="OnionMail Reborn" \
       org.opencontainers.image.description="OnionMail 1.12 with webmail, admin panel and Tor hidden service" \
-      org.opencontainers.image.version="1.12"
+      org.opencontainers.image.version="1.12" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=5 \
   CMD curl -fsS http://127.0.0.1:18000/healthz || exit 1
