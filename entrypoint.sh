@@ -442,7 +442,7 @@ elif [ ! -f "${MAILDIR}/server.bin" ]; then
     chmod 600 "${MAILDIR}/sysop.txt" "${MAILDIR}/keyblock.txt" 2>/dev/null || true
     log "server generated"
     log "sysop credentials: ${MAILDIR}/sysop.txt (keep them offline)"
-    log "recovery keyblock:  ${MAILDIR}/keyblock.txt (keep them offline)"
+    log "recovery keyblock:  ${MAILDIR}/keyblock.txt (keep it offline)"
   fi
 fi
 
