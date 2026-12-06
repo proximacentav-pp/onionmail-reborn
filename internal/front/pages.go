@@ -641,8 +641,14 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 				if name == "csrf" {
 					b, _ := io.ReadAll(io.LimitReader(part, 512))
 					_ = part.Close()
-					if strings.TrimSpace(string(b)) == sess.CSRF {
+					v := strings.TrimSpace(string(b))
+					if v == sess.CSRF {
 						csrfOK = true
+						// Keep the token in f so the shared CSRF check below
+						// passes for multipart requests too. Without this the
+						// second check compared an empty value and rejected
+						// every attachment upload with 403.
+						f["csrf"] = append(f["csrf"], v)
 						continue
 					}
 					break
