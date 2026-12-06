@@ -1,5 +1,11 @@
 name: CI/CD
 
+# ВАЖНО: paths-ignore на уровне триггера (on.push.paths-ignore: ['**.md']) НЕ используется
+# намеренно: он бы полностью отключал workflow для коммитов "только документация",
+# в том числе для релизов по "!nr". Вместо этого джоба "changes" вычисляет,
+# менялись ли файлы помимо *.md, а условия остальных джоб дают обход фильтра,
+# если в сообщении коммита (или заголовке/описании PR) есть флаг "!nr".
+
 on:
   push:
     branches: [ "**" ]
@@ -11,11 +17,74 @@ env:
 
 jobs:
   # ──────────────────────────────
-  # 1. Тесты — на каждый пуш/PR
+  # 0. Определение изменённых путей + флаг "!nr"
+  # ──────────────────────────────
+  changes:
+    name: Detect changed paths / !nr flag
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}   # true — изменены только *.md
+      nr_flag:   ${{ steps.diff.outputs.nr_flag }}     # true — есть "!nr" в сообщении/заголовке
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # нужен diff между коммитами
+
+      - name: Detect changed paths and !nr flag
+        id: diff
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            AFTER="${{ github.sha }}"
+
+            # Новый бранч / форс-пуш — считаем, что менялось всё: полный CI
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "docs_only=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            MSG="${{ github.event.head_commit.message }}"
+          else
+            BEFORE="${{ github.event.pull_request.base.sha }}"
+            AFTER="${{ github.event.pull_request.head.sha }}"
+            MSG="${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}"
+          fi
+
+          CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" || true)
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          # Файлы, НЕ являющиеся документацией (*.md)
+          NON_DOC=$(printf '%s\n' "$CHANGED" | grep -v '\.md$' || true)
+
+          if [ -z "$NON_DOC" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Изменена только документация (*.md)"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "Есть изменения кода/конфигов — полный CI"
+          fi
+
+          # Обход фильтра: "!nr" в сообщении коммита / заголовке-описании PR
+          if printf '%s' "$MSG" | grep -qiE '![nN][rR]'; then
+            echo "nr_flag=true" >> "$GITHUB_OUTPUT"
+            echo "Найден флаг !nr — выполняем всё, даже если изменена только документация"
+          else
+            echo "nr_flag=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ──────────────────────────────
+  # 1. Тесты — на каждый пуш/PR (кроме "только документация" без "!nr")
   # ──────────────────────────────
   test:
     name: Tests
     runs-on: ubuntu-latest
+    needs: changes
+    if: |
+      needs.changes.result == 'failure' ||
+      needs.changes.outputs.docs_only != 'true' ||
+      needs.changes.outputs.nr_flag == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,7 +108,11 @@ jobs:
   docker-build-check:
     name: Docker build check
     runs-on: ubuntu-latest
-    needs: test
+    needs: changes
+    if: |
+      needs.changes.result == 'failure' ||
+      needs.changes.outputs.docs_only != 'true' ||
+      needs.changes.outputs.nr_flag == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,14 +134,69 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ──────────────────────────────
-  # 3. Релиз — только при пуше и "!nr <версия>" в сообщении HEAD-коммита
+  # 3. Скан уязвимостей (Trivy) — ПРЕДУПРЕЖДЕНИЕ, не блокирует CI
+  #    Даже если найдены уязвимости — exit-code 0, только выводим ::warning::
+  # ──────────────────────────────
+  security-scan:
+    name: Vulnerability scan (Trivy, warn only)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: |
+      needs.changes.result == 'failure' ||
+      needs.changes.outputs.docs_only != 'true' ||
+      needs.changes.outputs.nr_flag == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Trivy scan (filesystem, dependencies, dockerfile)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'vuln,config'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '0'          # НИКОГДА не фейлить — только предупреждение
+          format: 'json'
+          output: 'trivy-fs.json'
+
+      - name: Report vulnerabilities (warning only)
+        if: always()
+        run: |
+          if [ ! -f trivy-fs.json ]; then
+            echo "::warning::Trivy не создал отчёт — проверь доступность сканера"
+            exit 0
+          fi
+          COUNT=$(jq '[.Results[]?.Vulnerabilities // [] | length] | add // 0' trivy-fs.json)
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::warning::Trivy нашёл уязвимостей (HIGH/CRITICAL): $COUNT. Релиз и коммит НЕ заблокированы, но стоит обновить зависимости. Полный список ниже и в логе шага скана."
+            jq -r '.Results[]? | select(.Vulnerabilities != null) | .Target as $t | .Vulnerabilities[] | "[\($t)] \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "fix недоступен") (\(.Severity))"' trivy-fs.json | head -n 50
+            FOUND_TOTAL=$COUNT
+          else
+            echo "Уязвимостей (HIGH/CRITICAL) не найдено — всё чисто"
+            FOUND_TOTAL=0
+          fi
+          {
+            echo "## Trivy: результат скана"
+            echo ""
+            if [ "$FOUND_TOTAL" -gt 0 ]; then
+              echo ":warning: Найдено уязвимостей (HIGH/CRITICAL): **$FOUND_TOTAL**. Релиз не заблокирован."
+            else
+              echo ":white_check_mark: Уязвимостей не найдено."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ──────────────────────────────
+  # 4. Релиз — только при пуше и "!nr <версия>" в сообщении HEAD-коммита
   # ──────────────────────────────
   release:
     name: Release (!nr)
     runs-on: ubuntu-latest
-    needs: [test, docker-build-check]
+    needs: [test, docker-build-check, security-scan]
     # срабатывает только при пуше и только если в сообщении коммита есть "!nr <версия>"
     if: |
+      !cancelled() &&
       github.event_name == 'push' &&
       contains(github.event.head_commit.message, '!nr')
     permissions:
@@ -127,6 +255,43 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # ── Trivy: скан опубликованного Docker-образа (только предупреждение) ──
+      - name: Trivy scan of published Docker image (warn only)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.version }}'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '0'          # НИКОГДА не фейлить — только предупреждение
+          format: 'json'
+          output: 'trivy-image.json'
+
+      - name: Report image vulnerabilities (warning only)
+        if: always()
+        run: |
+          if [ ! -f trivy-image.json ]; then
+            echo "::warning::Trivy не создал отчёт по образу"
+            exit 0
+          fi
+          COUNT=$(jq '[.Results[]?.Vulnerabilities // [] | length] | add // 0' trivy-image.json)
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::warning::В Docker-образе ${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.version }} найдено уязвимостей (HIGH/CRITICAL): $COUNT. Релиз НЕ отменён — обнови базовый образ/зависимости при возможности. Список в логе."
+            jq -r '.Results[]? | select(.Vulnerabilities != null) | .Target as $t | .Vulnerabilities[] | "[\($t)] \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "fix недоступен") (\(.Severity))"' trivy-image.json | head -n 50
+            VULNS=$COUNT
+          else
+            echo "Уязвимостей в образе не найдено"
+            VULNS=0
+          fi
+          {
+            echo "## Trivy: Docker-образ ${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.version }}"
+            echo ""
+            if [ "$VULNS" -gt 0 ]; then
+              echo ":warning: Найдено уязвимостей (HIGH/CRITICAL): **$VULNS**. Релиз опубликован, но стоит обновить зависимости."
+            else
+              echo ":white_check_mark: Уязвимостей не найдено."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # ── DEB-пакеты для amd64 и arm64 ──
       # Используем штатный scripts/build-deb.sh: cross-compile через GOARCH
       # (без эмуляции QEMU) + перепаковка upstream-пакета с Java-бэкендом,
@@ -139,10 +304,26 @@ jobs:
           ARCHS="amd64 arm64" \
           ./scripts/build-deb.sh
 
+      # ── Экспорт Docker-образа как tar.gz (amd64 + arm64) для attachment ──
+      - name: Export Docker image tarballs (amd64 + arm64)
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          IMG="${{ env.IMAGE_NAME }}:${VER}"
+
+          docker pull --platform linux/amd64 "$IMG"
+          docker save "$IMG" | gzip > "dist/onionmail-reborn-${VER}-docker-amd64.tar.gz"
+          docker image rm "$IMG" || true
+
+          docker pull --platform linux/arm64 "$IMG"
+          docker save "$IMG" | gzip > "dist/onionmail-reborn-${VER}-docker-arm64.tar.gz"
+          docker image rm "$IMG" || true
+
+          ls -lh dist/
+
       - name: Check CHANGELOG exists
         run: test -f "$CHANGELOG" || (echo "CHANGELOG.md not found!" && exit 1)
 
-      # ── GitHub Release: deb + sha256 + CHANGELOG.md ──
+      # ── GitHub Release: docker-образы (amd64+arm64), deb + sha256 + CHANGELOG.md ──
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -150,6 +331,7 @@ jobs:
           name: v${{ steps.ver.outputs.version }}
           body_path: CHANGELOG.md
           files: |
+            dist/*-docker-*.tar.gz
             dist/*.deb
             dist/*.sha256
             CHANGELOG.md
