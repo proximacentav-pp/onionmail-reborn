@@ -353,7 +353,11 @@ if valid_onion "$ONION" && [ -f "$SERVERS_CONF" ]; then
   fi
 fi
 
-sed -i "s/^TorIP.*/TorIP ${TOR_IP:-127.0.0.1}/; s/^TorPort.*/TorPort ${TOR_PORT:-1}/" /etc/onionmail/core.conf
+# TOR_IP/TOR_PORT/CAPTCHA_DISABLE come from .env or om.json and reach sed as
+# replacement text: escape them (escape_sed covers \\ & | #) and use the |
+# delimiter, otherwise a value containing a delimiter or & would corrupt the
+# config or abort the whole boot under set -e.
+sed -i "s|^TorIP.*|TorIP $(escape_sed "${TOR_IP:-127.0.0.1}")|; s|^TorPort.*|TorPort $(escape_sed "${TOR_PORT:-1}")|" /etc/onionmail/core.conf
 # The upstream control service must listen on a private loopback address;
 # the front owns 127.0.0.1:<port> and can be disabled there.
 sed -i "s|^ControlIP.*|ControlIP\t127.0.0.2|" /etc/onionmail/control.conf
@@ -438,7 +442,7 @@ elif [ ! -f "${MAILDIR}/server.bin" ]; then
     chmod 600 "${MAILDIR}/sysop.txt" "${MAILDIR}/keyblock.txt" 2>/dev/null || true
     log "server generated"
     log "sysop credentials: ${MAILDIR}/sysop.txt (keep them offline)"
-    log "recovery keyblock:  ${MAILDIR}/keyblock.txt (keep it offline)"
+    log "recovery keyblock:  ${MAILDIR}/keyblock.txt (keep them offline)"
   fi
 fi
 
@@ -465,7 +469,7 @@ fi
 
 # Captcha is required for self-service registration.
 if [ -f "${WWWROOT}/config.denied.conf" ]; then
-  sed -i "s/^\(captcha-disable\)[[:space:]].*/\1\t${CAPTCHA_DISABLE}/" "${WWWROOT}/config.denied.conf"
+  sed -i "s|^\(captcha-disable\)[[:space:]].*|\1\t$(escape_sed "${CAPTCHA_DISABLE}")|" "${WWWROOT}/config.denied.conf"
 fi
 
 # Add the webmail entry to the site menu (idempotent).
@@ -602,12 +606,18 @@ else
 fi
 
 log "starting the front on ${WEB_BIND}:${WEB_PORT} (onion port 80)"
+# The root branch runs the command through `su -c` (an inner shell), so every
+# value embedded there must be single-quote-escaped. The non-root branch uses
+# the exec form of `env` (no inner shell) and must receive the RAW values:
+# passing the escaped ones would turn quotes into literal \' sequences.
 NICK_SH=${NICK//\'/\'\\\'\'}
 DISPLAY_SH=${DISPLAY_NAME//\'/\'\\\'\'}
+THEME_SH=${DEFAULT_THEME//\'/\'\\\'\'}
+WEB_BIND_SH=${WEB_BIND//\'/\'\\\'\'}
 if [ "$IS_ROOT" = 1 ]; then
-  su debian-onionmail -c "env ONIONMAIL_NICK='${NICK_SH}' ONIONMAIL_DISPLAY_NAME='${DISPLAY_SH}' ONIONMAIL_THEME='${DEFAULT_THEME}' WEB_BIND='${WEB_BIND}' WEB_PORT='${WEB_PORT}' /usr/local/bin/om-front" &
+  su debian-onionmail -c "env ONIONMAIL_NICK='${NICK_SH}' ONIONMAIL_DISPLAY_NAME='${DISPLAY_SH}' ONIONMAIL_THEME='${THEME_SH}' WEB_BIND='${WEB_BIND_SH}' WEB_PORT='${WEB_PORT}' /usr/local/bin/om-front" &
 else
-  env ONIONMAIL_NICK="${NICK_SH}" ONIONMAIL_DISPLAY_NAME="${DISPLAY_SH}" ONIONMAIL_THEME="${DEFAULT_THEME}" WEB_BIND="${WEB_BIND}" WEB_PORT="${WEB_PORT}" /usr/local/bin/om-front &
+  env ONIONMAIL_NICK="${NICK}" ONIONMAIL_DISPLAY_NAME="${DISPLAY_NAME}" ONIONMAIL_THEME="${DEFAULT_THEME}" WEB_BIND="${WEB_BIND}" WEB_PORT="${WEB_PORT}" /usr/local/bin/om-front &
 fi
 FRONT_PID=$!
 
