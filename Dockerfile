@@ -67,7 +67,9 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/om /usr/local/bin/om-fr
 # from the host).
 USER debian-onionmail
 
-EXPOSE 25 110 80 18000 18001
+# 20025/20110 are the actual SMTP/POP3 listener ports used by the backend and
+# the host-tor forwarding rules; 80 is the onion-published web front.
+EXPOSE 20025 20110 80 18000 18001
 
 LABEL org.opencontainers.image.title="OnionMail Reborn" \
       org.opencontainers.image.description="OnionMail 1.12 with webmail, admin panel and Tor hidden service" \

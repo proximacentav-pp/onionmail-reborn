@@ -61,7 +61,10 @@ stop_tor_daemon() {
   if [ "$IS_ROOT" = 1 ]; then
     service tor stop >/dev/null 2>&1 || true
   else
-    pkill -f "^tor -f ${TORRC}" 2>/dev/null || true
+    # TORRC is only set by tor_init(); in external-Tor mode tor_init never
+    # runs, and with `set -u` an unset variable here aborted the whole
+    # entrypoint before the local-SOCKS fallback could kick in.
+    pkill -f "^tor -f ${TORRC:-}" 2>/dev/null || true
   fi
 }
 
@@ -158,6 +161,34 @@ if [ -z "${TOR_MODE:-}" ]; then
   if [ "$USE_HOST_TOR" = "1" ]; then TOR_MODE=external; else TOR_MODE=internal; fi
 fi
 export LANG="${LOCALE:-${LANG:-C.UTF-8}}"
+
+# Values from .env / om.json below reach /dev/tcp probes, sed, and su -c
+# command lines: validate them instead of letting a malformed stored value
+# break or inject into shell commands.
+if [ -n "${NICK:-}" ] && ! printf '%s' "$NICK" | grep -Eq '^[a-z][a-z0-9_-]{0,30}$'; then
+  log "WARNING: invalid NICK, falling back to 'onionmail'"
+  NICK="onionmail"
+fi
+if [ -n "${TOR_IP:-}" ] && ! printf '%s' "$TOR_IP" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+  tor_error "invalid TOR_IP value"
+  exit 1
+fi
+if [ -n "${TOR_PORT:-}" ] && ! printf '%s' "$TOR_PORT" | grep -Eq '^[0-9]+$'; then
+  tor_error "invalid TOR_PORT value"
+  exit 1
+fi
+case "${CAPTCHA_DISABLE:-}" in
+  ""|yes|no) ;;
+  *) log "WARNING: invalid CAPTCHA_DISABLE '${CAPTCHA_DISABLE}', using 'no'"; CAPTCHA_DISABLE=no ;;
+esac
+case "${DEFAULT_THEME:-}" in
+  ""|light|dark) ;;
+  *) log "WARNING: invalid DEFAULT_THEME '${DEFAULT_THEME}', using 'light'"; DEFAULT_THEME=light ;;
+esac
+if [ -n "${WEB_BIND:-}" ] && ! printf '%s' "$WEB_BIND" | grep -Eq '^[0-9.]+$'; then
+  log "WARNING: invalid WEB_BIND '${WEB_BIND}', using 127.0.0.1"
+  WEB_BIND=127.0.0.1
+fi
 
 HS_DIR="/var/lib/onionmail/HiddenServiceDir-1-${NICK}"
 # Non-root runs may lack write access to the system tor log location.
@@ -500,8 +531,9 @@ chmod 700 /var/lib/onionmail/webmail /var/lib/onionmail/webmail/sent
 # the config volume, not in the mail volume, and is readable only by the front.
 REGISTRY_KEY="/etc/onionmail/registry.key"
 if [ ! -s "$REGISTRY_KEY" ]; then
-  umask 077
-  head -c 32 /dev/urandom > "$REGISTRY_KEY"
+  # Subshell: keep the restrictive umask local to the key creation instead
+  # of silently changing permissions for everything created afterwards.
+  ( umask 077 && head -c 32 /dev/urandom > "$REGISTRY_KEY" )
 fi
 chown debian-onionmail:debian-onionmail "$REGISTRY_KEY" 2>/dev/null || true
 chmod 600 "$REGISTRY_KEY"
@@ -531,7 +563,9 @@ if [ "$ONION_UNSET" = "1" ]; then
   log "WARNING: OnionMail server is not started (unconfigured .env); the web front will still run"
   KEEP_ALIVE=1
 elif [ "$IS_ROOT" = 1 ]; then
-  su debian-onionmail -c "/bin/onionmail -M:server" &
+  # exec: without it OM_PID is the PID of the su wrapper, and all
+  # kill -0 liveness checks below would watch the wrong process.
+  su debian-onionmail -c "exec /bin/onionmail -M:server" &
   OM_PID=$!
 else
   /bin/onionmail -M:server &
@@ -604,10 +638,15 @@ fi
 log "starting the front on ${WEB_BIND}:${WEB_PORT} (onion port 80)"
 NICK_SH=${NICK//\'/\'\\\'\'}
 DISPLAY_SH=${DISPLAY_NAME//\'/\'\\\'\'}
+# WEB_BIND/WEB_PORT/DEFAULT_THEME are whitelist-validated above, but escape
+# them too so a future change cannot break out of the su -c quoting.
+WEB_BIND_SH=${WEB_BIND//\'/\'\\\'\'}
+WEB_PORT_SH=${WEB_PORT//\'/\'\\\'\'}
+THEME_SH=${DEFAULT_THEME//\'/\'\\\'\'}
 if [ "$IS_ROOT" = 1 ]; then
-  su debian-onionmail -c "env ONIONMAIL_NICK='${NICK_SH}' ONIONMAIL_DISPLAY_NAME='${DISPLAY_SH}' ONIONMAIL_THEME='${DEFAULT_THEME}' WEB_BIND='${WEB_BIND}' WEB_PORT='${WEB_PORT}' /usr/local/bin/om-front" &
+  su debian-onionmail -c "env ONIONMAIL_NICK='${NICK_SH}' ONIONMAIL_DISPLAY_NAME='${DISPLAY_SH}' ONIONMAIL_THEME='${THEME_SH}' WEB_BIND='${WEB_BIND_SH}' WEB_PORT='${WEB_PORT_SH}' /usr/local/bin/om-front" &
 else
-  env ONIONMAIL_NICK="${NICK_SH}" ONIONMAIL_DISPLAY_NAME="${DISPLAY_SH}" ONIONMAIL_THEME="${DEFAULT_THEME}" WEB_BIND="${WEB_BIND}" WEB_PORT="${WEB_PORT}" /usr/local/bin/om-front &
+  env ONIONMAIL_NICK="${NICK_SH}" ONIONMAIL_DISPLAY_NAME="${DISPLAY_SH}" ONIONMAIL_THEME="${THEME_SH}" WEB_BIND="${WEB_BIND_SH}" WEB_PORT="${WEB_PORT_SH}" /usr/local/bin/om-front &
 fi
 FRONT_PID=$!
 

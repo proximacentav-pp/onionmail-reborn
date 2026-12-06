@@ -655,7 +655,7 @@ def om_state():
         return {}
     with _om_state_lock:
         if _om_state_cache["mtime"] == mtime:
-            return _om_state_cache["value"]
+            return json.loads(json.dumps(_om_state_cache["value"]))
         try:
             with open(OM_STATE_PATH, "r", encoding="utf-8") as fh:
                 value = json.load(fh)
@@ -664,7 +664,7 @@ def om_state():
         except Exception:
             value = {}
         _om_state_cache.update({"mtime": mtime, "value": value})
-        return value
+        return json.loads(json.dumps(value))
 
 
 def om_state_save(state):
@@ -675,8 +675,10 @@ def om_state_save(state):
             fh.write("\n")
         os.chmod(tmp, 0o600)
         os.replace(tmp, OM_STATE_PATH)
-    except Exception:
-        pass
+    except Exception as exc:
+        # A failed save left the previous om.json (and any pending voucher
+        # removals) in place; at least make the failure visible in the log.
+        sys.stderr.write("onionmail-front: om.json save failed: %s\n" % exc)
 
 
 def om_admin_enabled():
@@ -1168,10 +1170,6 @@ def inject_theme(data):
         lower = data.lower()
     i = lower.rfind(b"</head>")
     return data[:i] + b'<style id="om-theme">' + theme_css(THEME).encode("utf-8") + b"</style>" + data[i:]
-
-
-def tls_wrap(sock):
-    return CTX.wrap_socket(sock, server_hostname="localhost")
 
 
 def pop3_conn(user, password):
@@ -1745,10 +1743,6 @@ def login_page(error=""):
 </div></div></body></html>"""
 
 
-def login_form(error="", status=200):
-    return status, login_page(error)
-
-
 def inbox_page(sess):
     try:
         items = inbox_items(sess["user"], sess["pop3"])
@@ -2150,7 +2144,16 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > limit:
+        if length <= 0:
+            return b""
+        if length > limit:
+            # Drain the socket: with HTTP/1.1 keep-alive the unread bytes
+            # would otherwise be parsed as the next request.
+            while length > 0:
+                chunk = self.rfile.read(min(length, 65536))
+                if not chunk:
+                    break
+                length -= len(chunk)
             return b""
         return self.rfile.read(length)
 
@@ -2203,10 +2206,7 @@ class Handler(BaseHTTPRequestHandler):
                     status = "err"
             elif not pop3_exists(login):
                 status = "err"
-            try:
-                sent_items = load_sent(login)
-            except ValueError:
-                sent_items = []
+            sent_items = load_sent(login)
             sent_bytes = sum(len(json.dumps(it, ensure_ascii=False).encode("utf-8")) for it in sent_items)
             rows.append({
                 "login": login,
@@ -2324,7 +2324,7 @@ class Handler(BaseHTTPRequestHandler):
             if lang not in LANGS:
                 lang = "en"
             nxt = qs.get("next", ["/"])[0]
-            if not nxt.startswith("/") or nxt.startswith("//"):
+            if not re.match(r"^/[^\r\n]+$", nxt) or nxt.startswith("//"):
                 nxt = "/"
             cookie = f"{LANG_COOKIE}={lang}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000"
             self.redirect(nxt, [("Set-Cookie", cookie)])
@@ -2335,7 +2335,7 @@ class Handler(BaseHTTPRequestHandler):
             if theme not in THEMES:
                 theme = "light"
             nxt = qs.get("next", ["/"])[0]
-            if not nxt.startswith("/") or nxt.startswith("//"):
+            if not re.match(r"^/[^\r\n]+$", nxt) or nxt.startswith("//"):
                 nxt = "/"
             cookie = f"{THEME_COOKIE}={theme}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000"
             self.redirect(nxt, [("Set-Cookie", cookie)])
@@ -2545,8 +2545,11 @@ class Handler(BaseHTTPRequestHandler):
             n = int(length)
         except ValueError:
             n = 0
-        if n > 0:
+        if 0 < n <= 10_000_000:
             body = self.rfile.read(n)
+        elif n > 10_000_000:
+            self.send_html(413, "<h1>413</h1><p>Request body too large.</p>")
+            return
         try:
             status, resp_headers, data = self.fetch_upstream(body)
         except Exception as exc:

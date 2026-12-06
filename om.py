@@ -27,10 +27,8 @@ TORRC = "/etc/tor/torrc"
 TOR_LOG = "/var/log/onionmail/tor.log"
 SERVICE_PASS = "/etc/onionmail/.service_pass"
 WWWROOT = "/var/lib/onionmail/wwwroot"
-VOUCHER_LOG = "/var/log/onionmail/vouchers-tui.log"
 DEFAULT_LOGO = "/img/OM-BL.gif"
 LOGO_MAX_BYTES = 5 * 1024 * 1024
-LANGS = ("ru", "de", "fr", "en", "es")
 
 T = {
 "Choose language": {"ru":"Выберите язык","de":"Sprache wählen","fr":"Choisir la langue","en":"Choose language","es":"Elegir idioma"},
@@ -206,11 +204,34 @@ def state_save(st):
     try:
         shutil.chown(tmp, user="root", group="debian-onionmail")
     except (LookupError, PermissionError, OSError):
-        os.chmod(tmp, 0o644)
+        # om.json contains the admin password: never fall back to
+        # world-readable.
+        os.chmod(tmp, 0o600)
     os.replace(tmp, STATE_PATH)
 
+NICK_RE = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
+
+
+def valid_nick(nick):
+    return bool(NICK_RE.match(nick))
+
+
+def sanitize_state(st):
+    """Boot/apply paths run om.json content that never passed validate():
+    sanitize the values that end up in file paths or config files."""
+    if not valid_nick(st.get("nick", "")):
+        st["nick"] = "onionmail"
+    sn = str(st.get("server_name", ""))
+    if not sn or len(sn) > 48 or "\r" in sn or "\n" in sn:
+        st["server_name"] = "example"
+    if not re.match(r"^[A-Za-z0-9_.@-]{1,40}$", str(st.get("locale", "C.UTF-8"))):
+        st["locale"] = "C.UTF-8"
+    return st
+
+
 def find_server_conf(nick=None):
-    if nick:
+    if nick and not valid_nick(nick):
+        nick = None
         p = os.path.join(SERVERS_DIR, "1-%s.conf" % nick)
         if os.path.exists(p):
             return p
@@ -385,6 +406,10 @@ def migrate_nick(st):
     new = st.get("nick", "").strip()
     if not new:
         return
+    if not valid_nick(new):
+        # A tampered om.json must not drive os.rename/paths outside
+        # /etc/onionmail/servers.d and /var/onionmail.
+        return
     newconf = os.path.join(SERVERS_DIR, "1-%s.conf" % new)
     if os.path.exists(newconf):
         return
@@ -423,6 +448,7 @@ def captcha_disable_value(st):
     return "no" if (reg or adm) else "yes"
 
 def apply_state(st, do_migrate=True):
+    sanitize_state(st)
     if do_migrate:
         migrate_nick(st)
     conf = find_server_conf(st.get("nick"))
@@ -431,7 +457,6 @@ def apply_state(st, do_migrate=True):
     if conf:
         text = read(conf)
         lim = st.get("limits", {})
-        text = set_key_server(text, "SMTPServer", st.get("nick", "")) if False else text
         text = set_key_server(text, "Onion", st.get("onion", ""))
         text = set_key_server(text, "MaxMsgXuser", int(lim.get("max_messages", 256)))
         text = set_key_server(text, "MaxMsgSize", "%dM" % int(lim.get("max_message_mb", 256)))
@@ -562,14 +587,14 @@ def write_torrc(st):
 
 def run(cmd, timeout=20):
     try:
-        p = subprocess.run(cmd, shell=isinstance(cmd, str), stdout=subprocess.PIPE,
+        p = subprocess.run(cmd, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=timeout, text=True)
         return p.returncode, p.stdout
     except Exception as exc:
         return 1, str(exc)
 
 def tor_pids():
-    rc, out = run("pgrep -x tor")
+    rc, out = run(["pgrep", "-x", "tor"])
     return [int(x) for x in out.split() if x.isdigit()] if rc == 0 else []
 
 def stop_tor():
@@ -584,16 +609,16 @@ def stop_tor():
             os.kill(pid, 9)
         except OSError:
             pass
-    run("service tor stop")
+    run(["service", "tor", "stop"])
 
 def start_tor(st):
     write_torrc(st)
     stop_tor()
-    rc, out = run("service tor start", timeout=20)
+    rc, out = run(["service", "tor", "start"], timeout=20)
     time.sleep(1)
     if not tor_pids():
-        log = open(TOR_LOG, "ab")
-        subprocess.Popen(["tor", "-f", TORRC], stdout=log, stderr=log, start_new_session=True)
+        with open(TOR_LOG, "ab") as log:
+            subprocess.Popen(["tor", "-f", TORRC], stdout=log, stderr=log, start_new_session=True)
         time.sleep(1)
     return bool(tor_pids())
 
@@ -633,10 +658,26 @@ def get_onion(st):
             return v
     return ""
 
+def control_port():
+    try:
+        for line in read(CONTROL_CONF).splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].lower() == "controlport":
+                return int(parts[1])
+    except (OSError, ValueError):
+        pass
+    return 9010
+
+
 def control_command(cmd, timeout=8):
     nick = load_state().get("nick", "onionmail")
     passwd = read(SERVICE_PASS).strip()
-    s = socket.create_connection(("127.0.0.1", 9010), timeout=timeout)
+    conf = find_server_conf(nick) or find_server_conf("")
+    if conf:
+        pw = parse_kv(read(conf), "PassWD")
+        if pw:
+            passwd = pw
+    s = socket.create_connection(("127.0.0.1", control_port()), timeout=timeout)
     try:
         s.settimeout(timeout)
         f = s.makefile("rwb", buffering=0)
@@ -737,7 +778,7 @@ def save(st, section=""):
         return False, [str(exc)]
 
 def boot_env():
-    st = load_state()
+    st = sanitize_state(load_state())
     migrate_nick(st)
     try:
         apply_state(st)
@@ -1412,7 +1453,8 @@ def onionmail_pids():
         if not name.isdigit():
             continue
         try:
-            cmd = open("/proc/%s/cmdline" % name, "rb").read().replace(b"\0", b" ").decode("utf-8", "replace")
+            with open("/proc/%s/cmdline" % name, "rb") as fh:
+                cmd = fh.read().replace(b"\0", b" ").decode("utf-8", "replace")
         except OSError:
             continue
         if "java" in cmd and "onionmail -M:server" in cmd:

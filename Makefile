@@ -18,3 +18,4 @@ test:
 
 clean:
 	rm -rf build
+	rm -f onionmail-reborn_*.deb onionmail-reborn_*.deb.sha256

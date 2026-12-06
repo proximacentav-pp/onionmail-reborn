@@ -15,6 +15,14 @@ command -v go >/dev/null 2>&1 || die "go is required"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is required (install dpkg-dev)"
 [ -f "$UPSTREAM_DEB" ] || die "upstream package not found: $UPSTREAM_DEB"
 
+# Verify the upstream package against the committed checksum before its
+# maintainer scripts ever run on an install machine.
+UPSTREAM_SHA="$ROOT/onionmail_1.12.0-1_all.deb.sha256"
+if [ -f "$UPSTREAM_SHA" ]; then
+	( cd "$ROOT" && sha256sum -c "$(basename "$UPSTREAM_SHA")" >/dev/null ) \
+		|| die "upstream deb checksum mismatch: $UPSTREAM_DEB"
+fi
+
 # Target architectures. Override with ARCHS, or with ARCH/GOARCH for a single
 # build. By default both amd64 and arm64 packages are produced.
 if [ -n "${ARCH:-}" ] || [ -n "${GOARCH:-}" ]; then
@@ -35,7 +43,8 @@ deb_arch() {
 
 OM_VERSION="$(awk -F'"' '/^const omVersion = /{print $2; exit}' cmd/om/main.go)"
 OM_VERSION="${OM_VERSION#beta }"
-REBORN_VERSION="${REBORN_VERSION:-${OM_VERSION:-0.6}}"
+[ -n "$OM_VERSION" ] || die "could not extract omVersion from cmd/om/main.go"
+REBORN_VERSION="${REBORN_VERSION:-$OM_VERSION}"
 DEB_VERSION="${DEB_VERSION:-1.12.0+reborn${REBORN_VERSION}-1}"
 
 mkdir -p "$OUT_DIR"
@@ -152,6 +161,7 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 EOF
 
+<<<<<<< ours
         chmod 0755 "$WORK/pkg/DEBIAN/postinst" "$WORK/pkg/DEBIAN/prerm" "$WORK/pkg/DEBIAN/postrm"
 
         (
@@ -168,6 +178,26 @@ EOF
                 sha256sum "$OUT_DEB" > "$OUT_DEB.sha256"
         )
         printf 'Package: %s\nChecksum: %s\n' "$OUT_DIR/$OUT_DEB" "$OUT_DIR/$OUT_DEB.sha256"
+=======
+	# postrm comes from the upstream package and may be absent.
+	[ -f "$WORK/pkg/DEBIAN/postrm" ] || : > "$WORK/pkg/DEBIAN/postrm"
+	chmod 0755 "$WORK/pkg/DEBIAN/postinst" "$WORK/pkg/DEBIAN/prerm" "$WORK/pkg/DEBIAN/postrm"
+
+	(
+		cd "$WORK/pkg"
+		find . -type f ! -path './DEBIAN/*' -print0 |
+			sort -z |
+			xargs -0 md5sum |
+			sed 's#  \./#  #' > DEBIAN/md5sums
+	)
+
+	dpkg-deb --root-owner-group -Zxz --build "$WORK/pkg" "$OUT_DIR/$OUT_DEB"
+	(
+		cd "$OUT_DIR"
+		sha256sum "$OUT_DEB" > "$OUT_DEB.sha256"
+	)
+	printf 'Package: %s\nChecksum: %s\n' "$OUT_DIR/$OUT_DEB" "$(cut -d' ' -f1 < "$OUT_DIR/$OUT_DEB.sha256")"
+>>>>>>> theirs
 }
 
 for a in $ARCHS; do

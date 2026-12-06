@@ -90,6 +90,7 @@
   при рестарте контейнера.
 
 ### Исправлено
+<<<<<<< ours
 - «Доступ запрещён. Cross-origin request rejected.» при отправке письма из
   веб-почты (`POST /web/send`). Проверка `Host == Origin/Referer` в общем
   POST-шлюзе ломалась в реальных сценариях доступа к onion-сервису:
@@ -158,6 +159,65 @@
   `NewServer` (конфиг сервера ещё не создан) пишет WARNING в лог и
   продолжает работу через `front.NewFrontOnly()` — с пустым
   onion-адресом, пока сервер не настроен.
+=======
+- Отправка письма из веб-почты (`POST /web/send`) снова падала с 403
+  «CSRF error»: multipart-ветка проверяла csrf-часть, но не сохраняла токен
+  в общую карту полей, поэтому повторная проверка всех POST-обработчиков
+  сравнивала пустое значение. Токен теперь складывается в карту; все
+  сравнения CSRF/admin-токенов переведены на constant-time
+  (`crypto/subtle`). Добавлены regression-тесты
+  (`internal/front/send_multipart_test.go`).
+- Chunked-запросы (`Transfer-Encoding: chunked`, `Content-Length: -1`)
+  проксировались с пустым телом — login/POST в веб-почту молча портились;
+  тело теперь читается с жёстким лимитом и 413 при превышении.
+- Неограниченные построчные чтения POP3/SMTP-ответов (`ReadString('\n')`)
+  позволяли письму с одной огромной строкой исчерпывать память фронта:
+  строки ограничены (POP3 — 1 MiB, SMTP — 64 KiB), превью `TOP` в списке
+  входящих — лимитом 8 MiB, ошибки записи в POP3-сокет обрабатываются.
+- `nick`/`server_name`/`locale` из `om.json` на бутстрап-пути
+  (`om __apply`, `ApplyState`, `MigrateNick`) не проходили валидацию —
+  тамперированный om.json мог через `../` вывести переименования/пути
+  за пределы `servers.d` и `/var/onionmail` или внедрить строки в конфиги.
+  Добавлена санитизация на всех путях; `$` в `server_name` больше не
+  разворачивается как group-ссылка в `http.conf`.
+- `/healthz/full` больше не отдаёт onion-адрес, статус админки и uptime
+  клиентам не с loopback (уменьшение surface для fingerprinting через
+  onion-сервис).
+- `entrypoint.sh`: `TORRC: unbound variable` под `set -u` убивал контейнер
+  в external-Tor режиме при недоступности host tor (graceful fallback не
+  срабатывал); `NICK`, `TOR_IP`, `TOR_PORT`, `CAPTCHA_DISABLE`,
+  `DEFAULT_THEME`, `WEB_BIND` из `.env`/`om.json` валидируются до
+  использования в `/dev/tcp`-пробах, `sed` и `su -c`; `su -c` для запуска
+  сервера использует `exec` (ранее `OM_PID` был PID обёртки `su`, и все
+  liveness-проверки следили не за тем процессом); `umask 077` ограничен
+  сабшеллом.
+- `Makefile`: рецепты были отбиты 8 пробелами вместо табуляции — любой
+  `make`-таргет падал с «missing separator»; `make clean` теперь удаляет
+  и сгенерированные `.deb`/`.sha256`.
+- `scripts/build-deb.sh`: отсутствие `DEBIAN/postrm` в апстрим-пакете
+  ломало сборку на `chmod` (теперь создаётся пустой); версия больше не
+  «замолчаливо» подменяется 0.6 при пустом `omVersion` (сборка падает с
+  понятной ошибкой); апстрим-`.deb` проверяется по sha256 перед
+  `dpkg-deb -R`; строка `Checksum:` печатает сам хэш, а не путь к файлу.
+- CI: job'ам выставлен явный `permissions: contents: read` (минимальный
+  скоуп GITHUB_TOKEN).
+- Dockerfile: `EXPOSE` показывал порты 25/110 вместо реальных 20025/20110
+  (SMTP/POP3), на которые ссылается и host-tor forwarding.
+- docker-compose: добавлен `cap_drop: [ALL]` (контейнер работает без
+  привилегий), bridge-override файл снабжён комментарием об использовании.
+- Удалён мёртвый Python-код прототипов (`front.py`: `tls_wrap`,
+  `login_form`; `om.py`: константы `VOUCHER_LOG`, `LANGS`, мёртвый
+  `... if False else ...`; недостижимый `except ValueError` в админ-панели),
+  а также исправлены баги прототипов: CRLF-инъекция через `next` в
+  `/lang`/`/theme`, world-readable fallback для `om.json` с паролем,
+  жёстко зашитый порт 9010/`.service_pass` в `control_command` TUI
+  (теперь ControlPort и PassWD читаются из конфигов, как в Go-порте),
+  `shell=True` в `run()` переведён на списки, утечки файловых дескрипторов
+  в `start_tor`/`onionmail_pids`, тихо проглатываемые ошибки сохранения
+  `om.json` из фронта, мутация общего кэша `om_state()` между потоками,
+  неосушенные oversized-тела запросов (HTTP request smuggling) и
+  неограниченное чтение тела в `proxy()`, краш `om-voucher --5`.
+>>>>>>> theirs
 - Restart-loop при незаполненном `.env`: сервер OnionMail падал на
   плейсхолдере `your-onion-address.onion` в `servers.d/*.conf`, контейнер
   перезапускался по кругу. Теперь entrypoint валидирует onion-адрес

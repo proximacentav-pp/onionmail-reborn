@@ -2,6 +2,7 @@ package front
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"fmt"
 	"html"
 	"io"
@@ -18,6 +19,12 @@ import (
 const regLoginRow = `<tr><td>Login:</td><td><input type="text" name="om-localpart" size="40"></td></tr>`
 
 var voucherRe = regexp.MustCompile(`^[A-Za-z0-9._~+/=:@-]{1,128}$`)
+
+// constEq compares secrets (CSRF/admin tokens) in constant time so token
+// values cannot be recovered via timing side channels.
+func constEq(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
 
 func (s *Server) regExitRow(ctx *reqCtx) string {
 	hint := ctx.tf("Only for the @{domain} address. To sign in at /web use the main login (without @).", map[string]string{"domain": ExitDomain})
@@ -594,7 +601,7 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 	}
 	if path == "/web/logout" {
 		f := s.form(r)
-		if firstVal(f, "csrf") != sess.CSRF {
+		if !constEq(firstVal(f, "csrf"), sess.CSRF) {
 			s.sendHTML(w, r, 403, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("CSRF error."))+`</div>`), nil)
 			return
 		}
@@ -641,8 +648,13 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 				if name == "csrf" {
 					b, _ := io.ReadAll(io.LimitReader(part, 512))
 					_ = part.Close()
-					if strings.TrimSpace(string(b)) == sess.CSRF {
+					// Store the token into the form map as well: the generic
+					// POST check below compares firstVal(f, "csrf") for every
+					// /web/send request, and skipping the multipart branch left
+					// it empty, so every multipart send failed with 403.
+					if constEq(strings.TrimSpace(string(b)), sess.CSRF) {
 						csrfOK = true
+						f["csrf"] = append(f["csrf"], strings.TrimSpace(string(b)))
 						continue
 					}
 					break
@@ -692,7 +704,7 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 		} else {
 			f = s.form(r)
 		}
-		if firstVal(f, "csrf") != sess.CSRF {
+		if !constEq(firstVal(f, "csrf"), sess.CSRF) {
 			s.sendHTML(w, r, 403, s.composePage(ctx, sess, "", ctx.t("CSRF error.")), nil)
 			return
 		}

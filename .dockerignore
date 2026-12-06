@@ -1,5 +1,9 @@
 .git
 .gitignore
+.github
+AGENT.md
+CHANGELOG.md
+CONTRIBUTING.md
 .env
 .env.*
 README.md

@@ -1232,9 +1232,24 @@ func replaceNickComponent(s, old, new string) string {
 	return out
 }
 
+var nickRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,30}$`)
+
+// validNick rejects nick values that could escape the servers.d/maildir
+// paths (path traversal) or inject config lines. Used on every code path
+// that builds file system paths from om.json, including the boot/apply
+// paths that historically bypassed Validate().
+func validNick(nick string) bool {
+	return nickRe.MatchString(nick)
+}
+
 func MigrateNick(st State) {
 	newNick := strings.TrimSpace(Str(st, "nick"))
 	if newNick == "" {
+		return
+	}
+	if !validNick(newNick) {
+		// A tampered om.json must not drive os.Rename/paths outside
+		// /etc/onionmail/servers.d and /var/onionmail.
 		return
 	}
 	newconf := filepath.Join(ServersDir, "1-"+newNick+".conf")
@@ -1335,6 +1350,17 @@ func ApplyState(st State, doMigrate bool) string {
 	if doMigrate {
 		MigrateNick(st)
 	}
+	// Boot/apply paths run with om.json content that never passed Validate();
+	// sanitize the values that end up in file system paths or config files.
+	if !validNick(Str(st, "nick")) {
+		st["nick"] = "onionmail"
+	}
+	if sn := Str(st, "server_name"); sn == "" || len(sn) > 48 || strings.ContainsAny(sn, "\r\n") {
+		st["server_name"] = "example"
+	}
+	if !regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,40}$`).MatchString(Str(st, "locale")) {
+		st["locale"] = "C.UTF-8"
+	}
 	conf := FindServerConf(Str(st, "nick"))
 	if conf == "" {
 		conf = FindServerConf("")
@@ -1374,7 +1400,9 @@ func ApplyState(st State, doMigrate bool) string {
 	core = regexp.MustCompile(`(?im)^(\s*Debug\s+).*$`).ReplaceAllString(core, "${1}"+onOff(Bool(lim, "debug", false), "yes", "no"))
 	applyWrite(CoreConf, core, nil)
 	http := Read(HTTPConf)
-	http = regexp.MustCompile(`(?im)^(\s*HTTPServerName\s+).*$`).ReplaceAllString(http, "${1}"+StrDef(st, "server_name", "example")+" onionmail server")
+	// replEscape: a '$' in server_name would otherwise be expanded as a
+	// regexp group reference ($1, $&) and corrupt http.conf.
+	http = regexp.MustCompile(`(?im)^(\s*HTTPServerName\s+).*$`).ReplaceAllString(http, "${1}"+replEscape(StrDef(st, "server_name", "example"))+" onionmail server")
 	applyWrite(HTTPConf, http, nil)
 	pop := Read(POP3Conf)
 	pop = regexp.MustCompile(`(?im)^(\s*AutoDeleteReaded\s+).*$`).ReplaceAllString(pop, "${1}"+onOff(Bool(lim, "autodelete", false), "yes", "no"))
@@ -1393,7 +1421,12 @@ func ApplyState(st State, doMigrate bool) string {
 	applyWrite(ControlConf, ctrlConf, nil)
 	if Bool(ctrl, "ssh_enabled", false) {
 		if err := EnsureControlSSH(st); err != nil {
-			_ = os.WriteFile("/var/log/onionmail/ssh-setup.log", []byte(err.Error()+"\n"), 0o640)
+			// Append (not truncate): repeated failures erase each
+			// other's diagnostics with os.WriteFile.
+			if f, ferr := os.OpenFile("/var/log/onionmail/ssh-setup.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640); ferr == nil {
+				fmt.Fprintf(f, "%s %v\n", time.Now().UTC().Format(time.RFC3339), err)
+				_ = f.Close()
+			}
 		}
 	}
 	cden := filepath.Join(WWWRoot, "config.denied.conf")

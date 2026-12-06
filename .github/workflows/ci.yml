@@ -80,11 +80,16 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-latest
+<<<<<<< ours
     needs: changes
     if: |
       needs.changes.result == 'failure' ||
       needs.changes.outputs.docs_only != 'true' ||
       needs.changes.outputs.nr_flag == 'true'
+=======
+    permissions:
+      contents: read
+>>>>>>> theirs
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -193,6 +198,7 @@ jobs:
   release:
     name: Release (!nr)
     runs-on: ubuntu-latest
+<<<<<<< ours
     needs: [test, docker-build-check, security-scan]
     # срабатывает только при пуше и только если в сообщении коммита есть "!nr <версия>"
     if: |
@@ -203,6 +209,10 @@ jobs:
       contents: write   # чтобы создавать Release
     env:
       HEAD_MSG: ${{ github.event.head_commit.message }}
+=======
+    permissions:
+      contents: read
+>>>>>>> theirs
     steps:
       - name: Checkout
         uses: actions/checkout@v4

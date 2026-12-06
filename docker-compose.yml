@@ -15,6 +15,9 @@ services:
     network_mode: host
     security_opt:
       - no-new-privileges:true
+    # The entrypoint runs unprivileged and needs no capabilities.
+    cap_drop:
+      - ALL
     volumes:
       - om-etc:/etc/onionmail
       - om-lib:/var/lib/onionmail

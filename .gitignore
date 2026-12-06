@@ -9,3 +9,7 @@ __pycache__/
 /om-voucher
 
 /build/
+
+# Generated deb packages (scripts/build-deb.sh writes them to the repo root)
+onionmail-reborn_*.deb
+onionmail-reborn_*.deb.sha256

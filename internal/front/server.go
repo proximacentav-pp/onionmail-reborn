@@ -285,10 +285,16 @@ func (s *Server) healthzFull(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"ok":      true,
 		"core_up": coreUp,
-		"onion":   s.Onion,
-		"admin":   s.adminVisible(),
-		"uptime":  fmtUptime(processUptime()),
 		"time":    time.Now().UTC().Format(time.RFC3339),
+	}
+	// Onion address, admin-panel visibility and uptime are useful for
+	// local diagnostics but let any remote visitor (the front is reachable
+	// through the Tor hidden service) fingerprint the instance. Only
+	// loopback clients get the full payload.
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && (host == "127.0.0.1" || host == "::1") {
+		out["onion"] = s.Onion
+		out["admin"] = s.adminVisible()
+		out["uptime"] = fmtUptime(processUptime())
 	}
 	b, _ := json.Marshal(out)
 	s.sendBytes(w, r, 200, b, "application/json", nil)
@@ -570,6 +576,19 @@ func (s *Server) readBody(r *http.Request, limit int64) []byte {
 	return data
 }
 
+// readBodyCapped reads a request body whose length is unknown in advance
+// (chunked transfer encoding, Content-Length == -1) enforcing a hard cap.
+func (s *Server) readBodyCapped(r *http.Request, limit int64) ([]byte, bool) {
+	if limit <= 0 {
+		limit = MaxProxyBody
+	}
+	data, _ := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if int64(len(data)) > limit {
+		return nil, true
+	}
+	return data, false
+}
+
 func sameOrigin(r *http.Request) bool {
 	return sameOriginHeaders(r, true)
 }
@@ -846,6 +865,16 @@ func (s *Server) proxy(ctx *reqCtx, w http.ResponseWriter, r *http.Request) {
 	}
 	if r.ContentLength > 0 {
 		body = s.readBody(r, MaxProxyBody)
+	} else if r.ContentLength < 0 {
+		// Chunked / unknown-length request bodies were previously
+		// forwarded upstream as empty, silently corrupting POSTs
+		// (login, register) sent with Transfer-Encoding: chunked.
+		b, tooBig := s.readBodyCapped(r, MaxProxyBody)
+		if tooBig {
+			s.sendHTML(w, r, 413, s.smallPage(ctx, ctx.t("Request too large"), ctx.t("The request body exceeds the allowed size.")), nil)
+			return
+		}
+		body = b
 	}
 	status, headers, data, err := s.fetchUpstreamRetry(r, body, "", "")
 	if err != nil {

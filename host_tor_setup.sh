@@ -57,8 +57,14 @@ fi
 
 detect_tor_user() {
   if [ -n "${ONIONMAIL_TOR_USER:-}" ]; then
-    printf '%s\n' "$ONIONMAIL_TOR_USER"
-    return
+    # The env override reaches `chown -R` below as root: require an
+    # existing, well-formed user name.
+    if printf '%s' "$ONIONMAIL_TOR_USER" | grep -Eq '^[a-z_][a-z0-9_-]*\$?$' && id "$ONIONMAIL_TOR_USER" >/dev/null 2>&1; then
+      printf '%s\n' "$ONIONMAIL_TOR_USER"
+      return
+    fi
+    echo "ERROR: ONIONMAIL_TOR_USER '${ONIONMAIL_TOR_USER}' is not a valid system user" >&2
+    exit 1
   fi
   local u
   u="$(systemctl show tor -p User --value 2>/dev/null || true)"

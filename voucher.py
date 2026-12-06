@@ -73,7 +73,14 @@ def main(argv):
     days = "0"
     if argv:
         days = argv[0]
-    if not days.lstrip("-").isdigit():
+    try:
+        int(days)
+    except ValueError:
+        sys.stderr.write("usage: om-voucher [days]\n")
+        return 2
+    if not days.isdigit():
+        # Negative or malformed day counts either crash int() below or
+        # send a nonsense value to the control port.
         sys.stderr.write("usage: om-voucher [days]\n")
         return 2
     reply = control(f"vouchermk {int(days)}")

@@ -1,3 +1,6 @@
+# Override file: use together with the main compose file, e.g.
+#   docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d
+# Bridges the front to the host on 127.0.0.1:18000 with Tor disabled.
 services:
   onionmail:
     network_mode: bridge

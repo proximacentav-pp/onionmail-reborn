@@ -86,13 +86,30 @@ func dialPOP3(user, pass string, timeout time.Duration) (*pop3Conn, error) {
 var pop3Port = 20110
 var smtpPort = 20025
 
+const maxPOP3Line = 1 << 20 // 1 MiB per line: hostile mail content must not
+// be able to make the webmail buffer unbounded amounts of data in RAM.
+
 func (p *pop3Conn) line() (string, error) {
 	p.touch()
-	s, err := p.r.ReadString('\n')
-	if err != nil {
-		return "", err
+	var buf []byte
+	for {
+		chunk, err := p.r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			buf = append(buf, chunk...)
+			if len(buf) > maxPOP3Line {
+				return "", fmt.Errorf("POP3 response line too long")
+			}
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		buf = append(buf, chunk...)
+		if len(buf) > maxPOP3Line {
+			return "", fmt.Errorf("POP3 response line too long")
+		}
+		return strings.TrimRight(string(buf), "\r\n"), nil
 	}
-	return strings.TrimRight(s, "\r\n"), nil
 }
 
 func (p *pop3Conn) cmd(s string) error {
@@ -267,14 +284,34 @@ func dialSMTP(user, pass string, timeout time.Duration) (*smtpConn, error) {
 	return s, nil
 }
 
+const maxSMTPLine = 64 << 10 // SMTP replies are short; a hostile peer must
+// not be able to make us buffer unbounded amounts of data per response.
+
 func (s *smtpConn) response() (string, error) {
 	s.touch()
 	var out strings.Builder
 	for {
-		line, err := s.r.ReadString('\n')
-		if err != nil {
-			return out.String(), err
+		var buf []byte
+		for {
+			chunk, err := s.r.ReadSlice('\n')
+			if err == bufio.ErrBufferFull {
+				buf = append(buf, chunk...)
+				if len(buf) > maxSMTPLine {
+					return out.String(), fmt.Errorf("SMTP response line too long")
+				}
+				continue
+			}
+			if err != nil {
+				out.Write(buf)
+				return out.String(), err
+			}
+			buf = append(buf, chunk...)
+			if len(buf) > maxSMTPLine {
+				return out.String(), fmt.Errorf("SMTP response line too long")
+			}
+			break
 		}
+		line := string(buf)
 		out.WriteString(line)
 		if len(line) < 4 || line[3] != '-' {
 			break
@@ -528,8 +565,12 @@ func (s *Server) inboxItems(user, password string, limit int) ([]map[string]any,
 		return nil, err
 	}
 	defer p.quit()
-	p.w.WriteString("LIST\r\n")
-	p.w.Flush()
+	if _, err := p.w.WriteString("LIST\r\n"); err != nil {
+		return nil, err
+	}
+	if err := p.w.Flush(); err != nil {
+		return nil, err
+	}
 	status, err := p.line()
 	if err != nil || !strings.HasPrefix(status, "+OK") {
 		if err == nil {
@@ -559,8 +600,10 @@ func (s *Server) inboxItems(user, password string, limit int) ([]map[string]any,
 	}
 	var items []map[string]any
 	for i := len(nums) - 1; i >= 0; i-- {
-		lines, err := p.multi(fmt.Sprintf("TOP %d 120", nums[i].n))
+		lines, err := p.multiLimited(fmt.Sprintf("TOP %d 120", nums[i].n), 8*1024*1024)
 		if err != nil {
+			// Over-limit or broken message: skip the preview for
+			// this item instead of buffering an unbounded reply.
 			continue
 		}
 		msg, err := mail.ReadMessage(bytes.NewReader([]byte(strings.Join(lines, "\r\n") + "\r\n")))

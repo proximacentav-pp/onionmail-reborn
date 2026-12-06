@@ -267,7 +267,7 @@ func (s *Server) adminDashboard(ctx *reqCtx, w http.ResponseWriter, r *http.Requ
 	message, errMsg := "", ""
 	if r.Method == http.MethodPost {
 		f := s.form(r)
-		if firstVal(f, "csrf") != s.AdminToken {
+		if !constEq(firstVal(f, "csrf"), s.AdminToken) {
 			errMsg = ctx.t("CSRF error: reload the page and try again.")
 		} else {
 			login := strings.ToLower(strings.TrimSpace(firstVal(f, "login")))
