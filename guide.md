@@ -146,6 +146,29 @@ prints every credential: `username`, `exit-username`, `POP3pass`,
 `VMATpass`. The mailbox can sign in at `/web` right away: the webmail stores
 the credentials on the first successful login.
 
+`--exit-server SERVER` overrides the automatic choice: the VMAT address is
+registered on the given exit server domain instead of the best one.
+
+### 7.2 Deleting a user from the CLI
+
+`om user rm NAME` first asks `Y/N`. Only `y`/`Y` (or "yes"/"да") proceeds;
+any other answer - including EOF from a script - aborts without touching
+anything. After confirmation all the user's data is deleted: the
+server-side mailbox (`deluser` wipes the encrypted mailbox database, its
+index, the property file and the spam list), the exit alias registered via
+`--exit-name`, the webmail sent-message store
+(`/var/lib/onionmail/webmail/sent/NAME.json`) and the local registry
+entry.
+
+### 7.3 Mailbox size statistics
+
+`om user stat NAME` prints how much space the user's mail takes, split
+into incoming (POP3 STAT done with the password stored in the webmail
+registry) and outgoing (the webmail sent store). Without NAME the command
+prints the TOP of the biggest mailboxes - 10 positions by default.
+`--max N` limits the TOP to N positions (1..99999); `--max -1` removes
+the limit.
+
 ## 8. Restart, checks, troubleshooting
 
 - `om restart` — applies saved settings: the OnionMail server restarts (in
@@ -306,6 +329,29 @@ VMAT-адрес (`vmatreg exit@<домен>`) для клирнет-почты. 
 (`name@<server>.onion`), `email-VMAT` (`name@<домен-exit-узла>`) и — при
 успешной VMAT-регистрации — `VMATpass`. Ящик сразу доступен для входа в
 `/web` (веб-почта сохранит учётные данные после первого успешного входа).
+
+`--exit-server СЕРВЕР` отменяет автоматический выбор: VMAT-адрес
+регистрируется на указанном домене exit-сервера, а не на лучшем.
+
+### 7.2 Удаление пользователя из CLI
+
+`om user rm ИМЯ` сначала спрашивает `Y/N`. Продолжение — только при
+ответе `y`/`Y` (или «yes»/«да»); любой другой ответ — включая EOF в
+скриптах — ничего не удаляет. После подтверждения удаляются все данные
+пользователя: серверный ящик (`deluser` уничтожает шифрованную базу
+почты, её индекс, файл свойств и спам-лист), exit-алиас, созданный через
+`--exit-name`, хранилище отправленных писем веб-почты
+(`/var/lib/onionmail/webmail/sent/ИМЯ.json`) и запись в локальном
+реестре.
+
+### 7.3 Статистика по размеру ящиков
+
+`om user stat ИМЯ` показывает, сколько места занимает почта
+пользователя, отдельно входящие (POP3 STAT ящика по паролю из реестра
+веб-почты) и исходящие (хранилище отправленных писем веб-почты). Без
+имени выводится ТОП самых больших ящиков — по умолчанию 10 позиций.
+`--max N` ограничивает ТОП N позициями (1..99999); `--max -1` снимает
+ограничение.
 
 ## 8. Перезапуск, проверки, диагностика
 
@@ -469,6 +515,30 @@ Der Befehl gibt alle Zugangsdaten aus: `username`, `exit-username`,
 `POP3pass`, `SMTPpass`, `email` (`name@<server>.onion`), `email-VMAT`
 (`name@<Exit-Domain>`) und — bei erfolgreicher VMAT-Registrierung —
 `VMATpass`.
+
+`--exit-server SERVER` überschreibt die automatische Wahl: die
+VMAT-Adresse wird auf der angegebenen Exit-Server-Domain registriert,
+nicht auf der besten.
+
+### 7.2 Postfach über die CLI löschen
+
+`om user rm NAME` fragt zuerst `Y/N`. Es geht nur mit `y`/`Y` (oder
+"yes"/"да") weiter; jede andere Antwort — inklusive EOF in Skripten —
+bricht ohne Änderungen ab. Nach der Bestätigung werden alle Daten des
+Benutzers gelöscht: das serverseitige Postfach (`deluser` löscht die
+verschlüsselte Mailbox-Datenbank, ihren Index, die Eigenschaftsdatei und
+die Spam-Liste), den über `--exit-name` angelegten Exit-Alias, den
+Sent-Speicher der Webmail (`/var/lib/onionmail/webmail/sent/NAME.json`)
+und den Eintrag im lokalen Register.
+
+### 7.3 Postfachgrößen-Statistik
+
+`om user stat NAME` zeigt, wie viel Platz die Post des Benutzers belegt —
+getrennt nach eingehend (POP3-STAT mit dem im Webmail-Register
+gespeicherten Passwort) und ausgehend (Sent-Speicher der Webmail). Ohne
+NAME wird ein TOP der größten Postfächer ausgegeben — standardmäßig 10
+Positionen. `--max N` begrenzt den TOP auf N Positionen (1..99999);
+`--max -1` hebt die Begrenzung auf.
 
 ## 8. Neustart, Prüfungen, Fehlersuche
 
@@ -637,6 +707,29 @@ informations : `username`, `exit-username`, `POP3pass`, `SMTPpass`,
 `email` (`name@<server>.onion`), `email-VMAT` (`name@<domaine-exit>`) et,
 en cas de succès de l'enregistrement VMAT, `VMATpass`.
 
+`--exit-server SERVEUR` remplace le choix automatique : l'adresse VMAT est
+enregistrée sur le domaine exit indiqué, et non sur le meilleur.
+
+### 7.2 Supprimer un utilisateur depuis la CLI
+
+`om user rm NOM` demande d'abord `Y/N`. Seul `y`/`Y` (ou "yes"/"да")
+continue ; toute autre réponse — y compris EOF dans un script — n'efface
+rien. Après confirmation, toutes les données de l'utilisateur sont
+supprimées : la boîte côté serveur (`deluser` efface la base chiffrée,
+son index, le fichier de propriétés et la liste spam), l'alias exit créé
+via `--exit-name`, le stockage des messages envoyés de la webmail
+(`/var/lib/onionmail/webmail/sent/NOM.json`) et l'entrée du registre
+local.
+
+### 7.3 Statistique de taille des boîtes
+
+`om user stat NOM` affiche la place occupée par le courrier de
+l'utilisateur, séparé en entrant (POP3 STAT avec le mot de passe gardé
+dans le registre webmail) et sortant (stockage des messages envoyés).
+Sans NOM, la commande affiche un TOP des plus grosses boîtes — 10
+positions par défaut. `--max N` limite le TOP à N positions (1..99999) ;
+`--max -1` supprime la limite.
+
 ## 8. Redémarrage, vérifications, diagnostic
 
 - `om restart` — applique les réglages enregistrés : le serveur OnionMail
@@ -803,6 +896,28 @@ buzón no podrá enviar ni recibir correo clearnet. La orden muestra todos
 los datos: `username`, `exit-username`, `POP3pass`, `SMTPpass`, `email`
 (`name@<server>.onion`), `email-VMAT` (`name@<dominio-exit>`) y, si el
 registro VMAT tuvo éxito, `VMATpass`.
+
+`--exit-server SERVIDOR` anula la elección automática: la dirección VMAT
+se registra en el dominio exit indicado, no en el mejor.
+
+### 7.2 Borrar un usuario desde la CLI
+
+`om user rm NOMBRE` pregunta primero `Y/N`. Solo `y`/`Y` (o
+"yes"/«да») continúa; cualquier otra respuesta — incluido EOF en
+scripts — no borra nada. Tras confirmar se eliminan todos los datos del
+usuario: el buzón del servidor (`deluser` destruye la base cifrada, su
+índice, el archivo de propiedades y la lista spam), el alias exit creado
+con `--exit-name`, el almacén de enviados de la webmail
+(`/var/lib/onionmail/webmail/sent/NOMBRE.json`) y la entrada del
+registro local.
+
+### 7.3 Estadística de tamaño de buzones
+
+`om user stat NOMBRE` muestra cuánto ocupa el correo del usuario,
+separado en entrante (POP3 STAT con la contraseña guardada en el
+registro webmail) y saliente (almacén de enviados). Sin NOMBRE se imprime
+un TOP de los buzones más grandes — 10 posiciones por defecto. `--max N`
+limita el TOP a N posiciones (1..99999); `--max -1` quita el límite.
 
 ## 8. Reinicio, comprobaciones, diagnóstico
 

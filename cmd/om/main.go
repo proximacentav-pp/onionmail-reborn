@@ -91,7 +91,9 @@ func main() {
 		fmt.Println("           om voucher --rm CODE")
 		fmt.Println("           om voucher --ls [--limit N]")
 		fmt.Println("  user     mailbox management:")
-		fmt.Println("           om user new --name NAME [--exit-name EXIT] [--passwd]")
+		fmt.Println("           om user new --name NAME [--exit-name EXIT] [--exit-server SERVER] [--passwd]")
+		fmt.Println("           om user rm NAME")
+		fmt.Println("           om user stat [NAME] [--max N]")
 	case "status":
 		statusCmd()
 	case "check":

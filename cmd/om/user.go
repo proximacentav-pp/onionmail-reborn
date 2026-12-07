@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -15,11 +16,16 @@ import (
 // server (ControlSession.SA_ADDUSR) and by the web front (userRe/aliasRe),
 // so a name accepted here is never rejected later by the backend.
 var (
-	omUserRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,14}[a-z0-9]$`)
-	omExitRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,30}[a-z0-9]$`)
+	omUserRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,14}[a-z0-9]$`)
+	omExitRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,30}[a-z0-9]$`)
+	omExitServerRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 )
 
 const omPassMinLen = 8
+
+// userRmInput buffers stdin for the Y/N confirmation; a dedicated reader so
+// the password prompt code and the confirmation never fight over the buffer.
+var userRmInput = bufio.NewReader(os.Stdin)
 
 func userCmd(args []string) int {
 	if len(args) == 0 {
@@ -29,6 +35,10 @@ func userCmd(args []string) int {
 	switch args[0] {
 	case "new":
 		return userNewCmd(args[1:])
+	case "rm":
+		return userRmCmd(args[1:])
+	case "stat":
+		return userStatCmd(args[1:])
 	case "-h", "--help", "help":
 		userUsage()
 		return 0
@@ -40,12 +50,24 @@ func userCmd(args []string) int {
 }
 
 func userUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: om user new --name NAME [--exit-name EXIT] [--passwd]")
-	fmt.Fprintln(os.Stderr, "  --name NAME      mailbox name, the part before @<server>.onion")
-	fmt.Fprintln(os.Stderr, "  --exit-name EXIT exit (clearnet) username, the part before @<exit-domain>;")
-	fmt.Fprintln(os.Stderr, "                   without it the mailbox has no clearnet send/receive access")
-	fmt.Fprintln(os.Stderr, "  --passwd         ask for the POP3 and SMTP passwords interactively (like passwd);")
-	fmt.Fprintln(os.Stderr, "                   without it the server generates both passwords")
+	fmt.Fprintln(os.Stderr, "Usage:")
+	fmt.Fprintln(os.Stderr, "  om user new --name NAME [--exit-name EXIT] [--exit-server SERVER] [--passwd]")
+	fmt.Fprintln(os.Stderr, "    --name NAME         mailbox name, the part before @<server>.onion")
+	fmt.Fprintln(os.Stderr, "    --exit-name EXIT    exit (clearnet) username, the part before @<exit-domain>;")
+	fmt.Fprintln(os.Stderr, "                        without it the mailbox has no clearnet send/receive access")
+	fmt.Fprintln(os.Stderr, "    --exit-server SRV   exit server domain used for the clearnet address;")
+	fmt.Fprintln(os.Stderr, "                        without it the best exit server is picked automatically")
+	fmt.Fprintln(os.Stderr, "    --passwd            ask for the POP3 and SMTP passwords interactively (like passwd);")
+	fmt.Fprintln(os.Stderr, "                        without it the server generates both passwords")
+	fmt.Fprintln(os.Stderr, "  om user rm NAME")
+	fmt.Fprintln(os.Stderr, "    ask Y/N and, when answered Y, delete the mailbox and all the user's data:")
+	fmt.Fprintln(os.Stderr, "    the server-side mailbox (deluser), its exit alias, the webmail sent")
+	fmt.Fprintln(os.Stderr, "    messages and the local registry entry; N (or anything else) aborts")
+	fmt.Fprintln(os.Stderr, "  om user stat [NAME] [--max N]")
+	fmt.Fprintln(os.Stderr, "    show how much disk space the user's mail takes, split into incoming")
+	fmt.Fprintln(os.Stderr, "    (POP3 mailbox) and outgoing (webmail sent store) bytes; without NAME")
+	fmt.Fprintln(os.Stderr, "    the TOP of the biggest mailboxes is printed (10 positions by default)")
+	fmt.Fprintln(os.Stderr, "    --max N  limit the TOP to N positions (1..99999); -1 means no limit")
 }
 
 // validateMailName applies the upstream SA_ADDUSR rules on top of the front's
@@ -84,9 +106,25 @@ func validateExitName(name string) error {
 	return nil
 }
 
+// validateExitServer checks an explicit --exit-server domain: a plain
+// DNS-like name, lower case, no scheme, no port.
+func validateExitServer(domain string) error {
+	if len(domain) < 4 || len(domain) > 255 {
+		return errors.New("4-255 chars")
+	}
+	if strings.Contains(domain, "..") {
+		return errors.New("empty label between dots")
+	}
+	if !omExitServerRe.MatchString(domain) {
+		return errors.New("must be a domain name like exit.example.org")
+	}
+	return nil
+}
+
 func userNewCmd(args []string) int {
 	name := ""
 	exitName := ""
+	exitServer := ""
 	passwd := false
 	next := func(i *int) (string, bool) {
 		if *i+1 >= len(args) {
@@ -118,6 +156,16 @@ func userNewCmd(args []string) int {
 				}
 			}
 			exitName = strings.ToLower(strings.TrimSpace(v))
+		case a == "--exit-server" || strings.HasPrefix(a, "--exit-server="):
+			v := strings.TrimPrefix(a, "--exit-server=")
+			if a == "--exit-server" {
+				var ok bool
+				if v, ok = next(&i); !ok {
+					fmt.Fprintln(os.Stderr, "om user new: --exit-server requires a value")
+					return 1
+				}
+			}
+			exitServer = strings.ToLower(strings.TrimSpace(v))
 		case a == "--passwd":
 			passwd = true
 		case a == "-h" || a == "--help":
@@ -141,6 +189,12 @@ func userNewCmd(args []string) int {
 	if exitName != "" {
 		if err := validateExitName(exitName); err != nil {
 			fmt.Fprintf(os.Stderr, "om user new: invalid --exit-name: %v\n", err)
+			return 1
+		}
+	}
+	if exitServer != "" {
+		if err := validateExitServer(exitServer); err != nil {
+			fmt.Fprintf(os.Stderr, "om user new: invalid --exit-server: %v\n", err)
 			return 1
 		}
 	}
@@ -191,7 +245,7 @@ func userNewCmd(args []string) int {
 	vmatMail := ""
 	vmatPass := ""
 	if exitName != "" {
-		vmatMail, vmatPass = setupExitName(name, exitName)
+		vmatMail, vmatPass = setupExitName(name, exitName, exitServer)
 	}
 
 	// Report format requested by the operator; extra fields are appended.
@@ -211,20 +265,27 @@ func userNewCmd(args []string) int {
 	return 0
 }
 
-// setupExitName registers the clearnet (VMAT) address exitName@<best-exit>
-// for the new mailbox. When the exit username differs from the mailbox name
+// setupExitName registers the clearnet (VMAT) address exitName@<exit>
+// for the new mailbox. The exit server is taken from the --exit-server
+// flag when given; otherwise the best exit server reported by the control
+// port is used. When the exit username differs from the mailbox name
 // an alias exitName -> name is created first, so mail arriving as
 // exitName@<server>.onion still reaches the mailbox. It returns the
 // registered VMAT address (empty when registration failed) and the VMAT
 // password issued by the exit server.
-func setupExitName(name, exitName string) (string, string) {
-	domain, flags, err := bestExitDomain()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "om user new: warning: no exit server available, clearnet mail stays disabled: "+err.Error())
-		return "", ""
+func setupExitName(name, exitName, exitServer string) (string, string) {
+	domain := exitServer
+	var flags string
+	if domain == "" {
+		var err error
+		domain, flags, err = bestExitDomain()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "om user new: warning: no exit server available, clearnet mail stays disabled: "+err.Error())
+			return "", ""
+		}
 	}
-	if !strings.ContainsRune(flags, 'V') {
-		fmt.Fprintln(os.Stderr, "om user new: warning: best exit ("+domain+") does not advertise VMAT support, trying anyway")
+	if flags != "" && !strings.ContainsRune(flags, 'V') {
+		fmt.Fprintln(os.Stderr, "om user new: warning: exit server "+domain+" does not advertise VMAT support, trying anyway")
 	}
 	if exitName != name {
 		line, err := omcore.ControlCommand("addalias "+exitName+" "+name, 30*time.Second)
@@ -307,6 +368,117 @@ func parseControlKV(lines []string) map[string]string {
 		}
 	}
 	return kv
+}
+
+// userRmCmd deletes a mailbox together with all the data belonging to
+// that user. It first asks for confirmation: only y/Y (or "yes"/"да")
+// proceeds, any other answer - including EOF on a non-interactive stdin -
+// aborts without touching anything.
+func userRmCmd(args []string) int {
+	name := ""
+	for _, a := range args {
+		switch {
+		case a == "-h" || a == "--help":
+			userUsage()
+			return 0
+		case strings.HasPrefix(a, "-"):
+			fmt.Fprintf(os.Stderr, "om user rm: unknown argument %s\n", a)
+			userUsage()
+			return 1
+		case name != "":
+			fmt.Fprintln(os.Stderr, "om user rm: only one username is allowed")
+			userUsage()
+			return 1
+		default:
+			name = strings.ToLower(strings.TrimSpace(a))
+		}
+	}
+	if name == "" {
+		fmt.Fprintln(os.Stderr, "om user rm: username is required")
+		userUsage()
+		return 1
+	}
+	if err := validateMailName(name); err != nil {
+		fmt.Fprintf(os.Stderr, "om user rm: invalid username: %v\n", err)
+		return 1
+	}
+	// Check the mailbox before asking, so a typo does not lead into a
+	// destructive confirmation dialog.
+	line, err := omcore.ControlCommand("vrfy "+name, 30*time.Second)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "om user rm: "+err.Error())
+		return 1
+	}
+	if !strings.HasPrefix(line, "+OK") {
+		fmt.Fprintf(os.Stderr, "om user rm: user %s not found\n", name)
+		return 1
+	}
+
+	fmt.Printf("Delete user %s and ALL their data (mailbox, passwords, alias, webmail sent mail)? This cannot be undone. Y/N: ", name)
+	if !readYesNo() {
+		fmt.Println("Aborted. Nothing was deleted.")
+		return 0
+	}
+
+	// The exit (VMAT) login registered for this mailbox, if any: the
+	// registry keeps it as "exit". Deleting the alias frees the clearnet
+	// name; failures are warnings because deluser still must run.
+	entry := registryEntry(name)
+	exitLogin := strings.ToLower(strings.TrimSpace(registryStr(entry, "exit")))
+	if exitLogin != "" && exitLogin != name {
+		if line, err := omcore.ControlCommand("delalias "+exitLogin, 30*time.Second); err != nil || !strings.HasPrefix(line, "+OK") {
+			detail := line
+			if err != nil {
+				detail = err.Error()
+			}
+			fmt.Fprintln(os.Stderr, "om user rm: warning: exit alias "+exitLogin+" was not removed: "+strings.TrimSpace(detail))
+		} else {
+			fmt.Println("alias removed: " + exitLogin)
+		}
+	}
+
+	// deluser wipes every server-side trace of the user: the encrypted
+	// mailbox database, its index, the property file and the spam list
+	// (SrvIdentity.usrDestroy).
+	line, err = omcore.ControlCommand("deluser "+name, 60*time.Second)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "om user rm: "+err.Error())
+		return 1
+	}
+	if !strings.HasPrefix(line, "+OK") {
+		fmt.Fprintln(os.Stderr, "om user rm: "+strings.TrimSpace(strings.TrimPrefix(line, "-ERR")))
+		return 1
+	}
+	fmt.Println("mailbox destroyed: " + name)
+
+	// Webmail data owned by the user: the sent-message store and the
+	// registry entry with its credentials.
+	if path, n := removeSentStore(name); n {
+		fmt.Println("webmail sent removed: " + path)
+	}
+	if err := removeRegistryEntry(name); err != nil {
+		fmt.Fprintln(os.Stderr, "om user rm: warning: registry entry not removed: "+err.Error())
+	} else {
+		fmt.Println("registry entry removed")
+	}
+	fmt.Println("User " + name + " deleted.")
+	return 0
+}
+
+// readYesNo reads a single answer line and accepts only y/Y/yes/д/да.
+// EOF or any other input counts as "no": a non-interactive caller can
+// never confirm a destructive action by accident.
+func readYesNo() bool {
+	line, err := userRmInput.ReadString('\n')
+	if err != nil && line == "" {
+		fmt.Println("N")
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes", "д", "да":
+		return true
+	}
+	return false
 }
 
 // askMailPassword reads a password pair from the terminal the way passwd
