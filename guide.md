@@ -129,6 +129,23 @@ upstream protocol has no TLS of its own:
 (G — generate, D — delete, T — copy, S — save). "Require vouchers" makes
 registration impossible without a valid code.
 
+### 7.1 Creating a mailbox from the CLI
+
+`om user new --name NAME [--exit-name EXIT] [--passwd]` creates a mailbox
+directly from the command line. Without `--passwd` the server generates both
+passwords; with `--passwd` you type the POP3 and the SMTP password
+interactively (hidden input, confirmation, three attempts, POP3 first, then
+SMTP). `--exit-name` sets the exit username (the part before
+`@<exit-domain>`): the best exit server is picked (`bestexit`), an alias is
+created when the exit name differs from the mailbox name, and a VMAT address
+(`vmatreg exit@<domain>`) is registered for clearnet mail. Without
+`--exit-name` the mailbox cannot send or receive clearnet mail. The command
+prints every credential: `username`, `exit-username`, `POP3pass`,
+`SMTPpass`, `email` (`name@<server>.onion`), `email-VMAT`
+(`name@<exit-domain>`) and, after a successful VMAT registration,
+`VMATpass`. The mailbox can sign in at `/web` right away: the webmail stores
+the credentials on the first successful login.
+
 ## 8. Restart, checks, troubleshooting
 
 - `om restart` — applies saved settings: the OnionMail server restarts (in
@@ -273,6 +290,22 @@ registration impossible without a valid code.
 `om voucher --ls`. Или `om setup` → `5. Регистрация` → `Voucher manager`
 (G — создать, D — удалить, T — копировать, S — сохранить). «Require
 vouchers» запрещает регистрацию без действующего кода.
+
+### 7.1 Создание ящика из CLI
+
+`om user new --name ИМЯ [--exit-name EXIT] [--passwd]` создаёт почтовый
+ящик прямо из командной строки. Без `--passwd` оба пароля генерирует
+сервер; с `--passwd` пароли POP3 и SMTP вводятся интерактивно (скрытый
+ввод, подтверждение, до трёх попыток; сначала POP3, затем SMTP).
+`--exit-name` задаёт exit-логин (то, что идёт до
+`@<домен-exit-сервера>`): выбирается лучший exit-сервер (`bestexit`), при
+отличии exit-имени от имени ящика создаётся алиас, и регистрируется
+VMAT-адрес (`vmatreg exit@<домен>`) для клирнет-почты. Без `--exit-name`
+ящик не сможет отправлять и получать клирнет-письма. Команда печатает все
+данные: `username`, `exit-username`, `POP3pass`, `SMTPpass`, `email`
+(`name@<server>.onion`), `email-VMAT` (`name@<домен-exit-узла>`) и — при
+успешной VMAT-регистрации — `VMATpass`. Ящик сразу доступен для входа в
+`/web` (веб-почта сохранит учётные данные после первого успешного входа).
 
 ## 8. Перезапуск, проверки, диагностика
 
@@ -420,6 +453,22 @@ das Upstream-Protokoll hat kein eigenes TLS:
 `om voucher --ls`. Oder `om setup` → `5. Registration` → `Voucher manager`
 (G — erzeugen, D — löschen, T — kopieren, S — speichern). „Require vouchers“
 ermöglicht die Registrierung nur mit gültigem Code.
+
+### 7.1 Postfach über die CLI anlegen
+
+`om user new --name NAME [--exit-name EXIT] [--passwd]` legt ein Postfach
+direkt auf der Kommandozeile an. Ohne `--passwd` erzeugt der Server beide
+Passwörter; mit `--passwd` werden das POP3- und das SMTP-Passwort
+interaktiv eingegeben (verdeckte Eingabe, Bestätigung, drei Versuche,
+zuerst POP3, dann SMTP). `--exit-name` setzt den Exit-Benutzernamen (der
+Teil vor `@<Exit-Domain>`): der beste Exit-Server wird gewählt
+(`bestexit`), bei abweichendem Exit-Namen wird ein Alias angelegt und eine
+VMAT-Adresse (`vmatreg exit@<domain>`) für Clearnet-Post registriert. Ohne
+`--exit-name` kann das Postfach keine Clearnet-Mails senden oder empfangen.
+Der Befehl gibt alle Zugangsdaten aus: `username`, `exit-username`,
+`POP3pass`, `SMTPpass`, `email` (`name@<server>.onion`), `email-VMAT`
+(`name@<Exit-Domain>`) und — bei erfolgreicher VMAT-Registrierung —
+`VMATpass`.
 
 ## 8. Neustart, Prüfungen, Fehlersuche
 
@@ -572,6 +621,22 @@ le protocole upstream n'a pas de TLS propre :
 (G — générer, D — supprimer, T — copier, S — enregistrer). « Require
 vouchers » rend l'inscription impossible sans code valide.
 
+### 7.1 Créer une boîte depuis la CLI
+
+`om user new --name NOM [--exit-name EXIT] [--passwd]` crée une boîte aux
+lettres directement en ligne de commande. Sans `--passwd`, le serveur
+génère les deux mots de passe ; avec `--passwd`, les mots de passe POP3 et
+SMTP sont saisis interactivement (saisie masquée, confirmation, trois
+essais, POP3 d'abord, puis SMTP). `--exit-name` définit l'identifiant exit
+(la partie avant `@<domaine-exit>`) : le meilleur serveur exit est choisi
+(`bestexit`), un alias est créé si l'identifiant exit diffère du nom de la
+boîte, et une adresse VMAT (`vmatreg exit@<domaine>`) est enregistrée pour
+le courrier clearnet. Sans `--exit-name`, la boîte ne peut pas envoyer ni
+recevoir de courrier clearnet. La commande affiche toutes les
+informations : `username`, `exit-username`, `POP3pass`, `SMTPpass`,
+`email` (`name@<server>.onion`), `email-VMAT` (`name@<domaine-exit>`) et,
+en cas de succès de l'enregistrement VMAT, `VMATpass`.
+
 ## 8. Redémarrage, vérifications, diagnostic
 
 - `om restart` — applique les réglages enregistrés : le serveur OnionMail
@@ -722,6 +787,22 @@ protocolo upstream no tiene TLS propio.
 `om voucher --ls`. O `om setup` → `5. Registration` → `Voucher manager`
 (G — generar, D — borrar, T — copiar, S — guardar). «Require vouchers»
 impide el registro sin un código válido.
+
+### 7.1 Crear un buzón desde la CLI
+
+`om user new --name NOMBRE [--exit-name EXIT] [--passwd]` crea un buzón
+directamente desde la línea de órdenes. Sin `--passwd`, el servidor genera
+ambas contraseñas; con `--passwd`, las contraseñas POP3 y SMTP se
+introducen de forma interactiva (entrada oculta, confirmación, tres
+intentos, primero POP3 y luego SMTP). `--exit-name` define el usuario de
+exit (la parte anterior a `@<dominio-exit>`): se elige el mejor servidor
+exit (`bestexit`), se crea un alias si el usuario de exit difiere del
+nombre del buzón y se registra una dirección VMAT
+(`vmatreg exit@<dominio>`) para el correo clearnet. Sin `--exit-name`, el
+buzón no podrá enviar ni recibir correo clearnet. La orden muestra todos
+los datos: `username`, `exit-username`, `POP3pass`, `SMTPpass`, `email`
+(`name@<server>.onion`), `email-VMAT` (`name@<dominio-exit>`) y, si el
+registro VMAT tuvo éxito, `VMATpass`.
 
 ## 8. Reinicio, comprobaciones, diagnóstico
 
