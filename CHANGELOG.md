@@ -9,6 +9,22 @@
 ## [Unreleased]
 
 ### Добавлено
+- Команда `om user new --name NAME [--exit-name EXIT] [--passwd]`: создание
+  почтового ящика администратором прямо из CLI. Ящик создаётся командой
+  `addusr` ПортКонтроля (пароли генерирует Java-сервер, либо — при
+  `--passwd` — вводятся интерактивно в стиле утилиты `passwd`: скрытый
+  ввод, подтверждение, до трёх попыток; POP3 запрашивается первым, затем
+  SMTP). `--exit-name` задаёт exit-логин (то, что идёт до
+  `@<домен-exit-сервера>`): выбирается лучший exit-сервер (`bestexit`),
+  при отличии от имени ящика создаётся алиас `addalias exit имя`, затем
+  регистрируется VMAT-адрес (`vmatreg exit@<домен>`), открывающий
+  отправку/получение клирнет-почты; без `--exit-name` клирнет-доступ не
+  настраивается. Все данные пользователя выводятся в консоль:
+  `username`, `exit-username`, `POP3pass`, `SMTPpass`, `email`
+  (`name@<server>.onion`), `email-VMAT` (`name@<домен-exit-узла>`) и —
+  при успешной VMAT-регистрации — `VMATpass`. В `internal/omcore`
+  добавлена `ControlCommandFull`/`ControlAsFull` для чтения многострочных
+  ответов ПортКонтроля (формат `ReplyA` со завершающей строкой `.`).
 - с CI/CD был баг что scripts/build-deb.sh не был исполняемым поэтому 
   CI/CD возвращал ошибку 
 - Вкладка `9. Backups` в `om setup`: создание, добавление, удаление и
@@ -181,7 +197,7 @@
   Добавлена санитизация на всех путях; `$` в `server_name` больше не
   разворачивается как group-ссылка в `http.conf`.
 - `/healthz/full` больше не отдаёт onion-адрес, статус админки и uptime
-  клиентам не с loopback (уменьшение surface для fingerprinting через
+  клиентам не из loopback (уменьшение surface для fingerprinting через
   onion-сервис).
 - `entrypoint.sh`: `TORRC: unbound variable` под `set -u` убивал контейнер
   в external-Tor режиме при недоступности host tor (graceful fallback не
