@@ -90,6 +90,8 @@ func main() {
 		fmt.Println("           om voucher --gen --days N")
 		fmt.Println("           om voucher --rm CODE")
 		fmt.Println("           om voucher --ls [--limit N]")
+		fmt.Println("  user     mailbox management:")
+		fmt.Println("           om user new --name NAME [--exit-name EXIT] [--passwd]")
 	case "status":
 		statusCmd()
 	case "check":
@@ -108,6 +110,8 @@ func main() {
 		os.Exit(skipTorCmd(os.Args[2:]))
 	case "voucher":
 		os.Exit(voucherCmd(os.Args[2:]))
+	case "user":
+		os.Exit(userCmd(os.Args[2:]))
 	case "restart":
 		os.Exit(omcore.Restart())
 	case "setup", "":
