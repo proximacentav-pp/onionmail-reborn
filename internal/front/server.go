@@ -33,7 +33,7 @@ const (
 	LangCookie  = "omlang"
 	ThemeCookie = "omtheme"
 	CookieName  = "omweb"
-	ExitDomain  = "onionmail.info"
+	ExitDomain  = omcore.ExitDomain
 	SessionTTL  = 3600
 	// MaxBody caps the rendered message body shown in the webmail UI.
 	MaxBody = 200_000

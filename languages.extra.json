@@ -6,7 +6,8 @@
       "The spam list is edited only via the ControlPort (spam add / spam del), as before.": "Die Spamliste wird nur über den ControlPort bearbeitet (spam add / spam del), wie bisher.",
       "Recognized as spam": "Als Spam erkannt",
       "No messages recognized as spam.": "Keine als Spam erkannten Nachrichten.",
-      "Messages blocked by the server as spam: {n}": "Vom Server als Spam blockierte Nachrichten: {n}"
+      "Messages blocked by the server as spam: {n}": "Vom Server als Spam blockierte Nachrichten: {n}",
+      "Sending is disabled: this mailbox is banned.": "Senden ist deaktiviert: dieses Postfach ist gesperrt."
     },
     "fr": {
       "OK": "OK",
@@ -14,7 +15,8 @@
       "The spam list is edited only via the ControlPort (spam add / spam del), as before.": "La liste de spam est modifiable uniquement via le ControlPort (spam add / spam del), comme avant.",
       "Recognized as spam": "Reconnu comme spam",
       "No messages recognized as spam.": "Aucun message reconnu comme spam.",
-      "Messages blocked by the server as spam: {n}": "Messages bloqués par le serveur comme spam : {n}"
+      "Messages blocked by the server as spam: {n}": "Messages bloqués par le serveur comme spam : {n}",
+      "Sending is disabled: this mailbox is banned.": "L’envoi est désactivé : cette boîte aux lettres est bannie."
     },
     "ru": {
       "OK": "ОК",
@@ -22,7 +24,8 @@
       "The spam list is edited only via the ControlPort (spam add / spam del), as before.": "Спам-лист редактируется только через ПортКонтроля (spam add / spam del), как раньше.",
       "Recognized as spam": "Распознано как спам",
       "No messages recognized as spam.": "Сообщений, распознанных как спам, нет.",
-      "Messages blocked by the server as spam: {n}": "Сообщений, заблокированных сервером как спам: {n}"
+      "Messages blocked by the server as spam: {n}": "Сообщений, заблокированных сервером как спам: {n}",
+      "Sending is disabled: this mailbox is banned.": "Отправка отключена: этот почтовый ящик заблокирован."
     },
     "es": {
       "OK": "OK",
@@ -30,7 +33,8 @@
       "The spam list is edited only via the ControlPort (spam add / spam del), as before.": "La lista de spam se edita solo a través del ControlPort (spam add / spam del), como antes.",
       "Recognized as spam": "Reconocido como spam",
       "No messages recognized as spam.": "No hay mensajes reconocidos como spam.",
-      "Messages blocked by the server as spam: {n}": "Mensajes bloqueados por el servidor como spam: {n}"
+      "Messages blocked by the server as spam: {n}": "Mensajes bloqueados por el servidor como spam: {n}",
+      "Sending is disabled: this mailbox is banned.": "El envío está desactivado: este buzón está bloqueado."
     }
   },
   "om": {

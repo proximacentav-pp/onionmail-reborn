@@ -708,6 +708,13 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 			s.sendHTML(w, r, 403, s.composePage(ctx, sess, "", ctx.t("CSRF error.")), nil)
 			return
 		}
+		// Ban enforcement (om user ban): smtp / web-mail-out block the
+		// webmail send path; the mailbox itself stays readable.
+		if s.banBlocksSend(sess.User) {
+			s.logf("send blocked: mailbox banned: user=%q", sess.User)
+			s.sendHTML(w, r, 403, s.composePage(ctx, sess, "", ctx.t("Sending is disabled: this mailbox is banned.")), nil)
+			return
+		}
 		to := strings.TrimSpace(firstVal(f, "to"))
 		subject := strings.TrimSpace(firstVal(f, "subject"))
 		body := firstVal(f, "body")

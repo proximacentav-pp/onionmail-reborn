@@ -39,6 +39,10 @@ func userCmd(args []string) int {
 		return userRmCmd(args[1:])
 	case "stat":
 		return userStatCmd(args[1:])
+	case "ban":
+		return userBanCmd(args[1:])
+	case "unban":
+		return userUnbanCmd(args[1:])
 	case "-h", "--help", "help":
 		userUsage()
 		return 0
@@ -68,6 +72,24 @@ func userUsage() {
 	fmt.Fprintln(os.Stderr, "    (POP3 mailbox) and outgoing (webmail sent store) bytes; without NAME")
 	fmt.Fprintln(os.Stderr, "    the TOP of the biggest mailboxes is printed (10 positions by default)")
 	fmt.Fprintln(os.Stderr, "    --max N  limit the TOP to N positions (1..99999); -1 means no limit")
+	fmt.Fprintln(os.Stderr, "  om user ban <user@domain.onion> [options]")
+	fmt.Fprintln(os.Stderr, "    restrict a mailbox across channels, revoke the sessions in them and")
+	fmt.Fprintln(os.Stderr, "    notify the user; webmail sign-in and reading stay available (read-only)")
+	fmt.Fprintln(os.Stderr, "    --reason TEXT            free-text reason, default \"no-reason\"")
+	fmt.Fprintln(os.Stderr, "    --duration SPEC          <N>d|h|m|y (N > 0) or forever|-1|inf|infinity,")
+	fmt.Fprintln(os.Stderr, "                             default \"forever\"")
+	fmt.Fprintln(os.Stderr, "    --scope LIST             channels to BLOCK, comma-separated: pop3, smtp,")
+	fmt.Fprintln(os.Stderr, "                             web-mail, web-mail-in, web-mail-out, all;")
+	fmt.Fprintln(os.Stderr, "                             default \"all\"; unlisted channels stay usable")
+	fmt.Fprintln(os.Stderr, "    --include-aliases        ban the exit/VMAT logins too (default)")
+	fmt.Fprintln(os.Stderr, "    --no-include-aliases     do not extend the ban to the aliases")
+	fmt.Fprintln(os.Stderr, "    --dry-run                validate and print the plan, change nothing")
+	fmt.Fprintln(os.Stderr, "    --yes                    skip the confirmation prompt")
+	fmt.Fprintln(os.Stderr, "    --json                   machine-readable output")
+	fmt.Fprintln(os.Stderr, "    --force                  allow re-ban, banning sysop/service accounts")
+	fmt.Fprintln(os.Stderr, "  om user unban <user@domain.onion> [--scope LIST] [--force] [--json]")
+	fmt.Fprintln(os.Stderr, "    remove the matching restriction, restore the channels, clear the")
+	fmt.Fprintln(os.Stderr, "    pending expiry and write the audit entry")
 }
 
 // validateMailName applies the upstream SA_ADDUSR rules on top of the front's

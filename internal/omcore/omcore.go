@@ -26,15 +26,21 @@ const (
 	// EnvFile is the .env snapshot written by the om setup environment
 	// screen. It lives in /etc/onionmail (a persistent volume) so the
 	// operator can copy it to the host .env used by docker compose.
-	EnvFile          = "/etc/onionmail/.env"
-	CoreConf         = "/etc/onionmail/core.conf"
-	HTTPConf         = "/etc/onionmail/http.conf"
-	POP3Conf         = "/etc/onionmail/pop3.conf"
-	ControlConf      = "/etc/onionmail/control.conf"
-	Torrc            = "/etc/tor/torrc"
-	TorLog           = "/var/log/onionmail/tor.log"
-	ServicePass      = "/etc/onionmail/.service_pass"
-	WWWRoot          = "/var/lib/onionmail/wwwroot"
+	EnvFile     = "/etc/onionmail/.env"
+	CoreConf    = "/etc/onionmail/core.conf"
+	HTTPConf    = "/etc/onionmail/http.conf"
+	POP3Conf    = "/etc/onionmail/pop3.conf"
+	ControlConf = "/etc/onionmail/control.conf"
+	Torrc       = "/etc/tor/torrc"
+	TorLog      = "/var/log/onionmail/tor.log"
+	ServicePass = "/etc/onionmail/.service_pass"
+	WWWRoot     = "/var/lib/onionmail/wwwroot"
+
+	// ExitDomain is the clearnet (VMAT) mail domain served by the exit
+	// servers this fork registers mailboxes on: <exit-login>@<ExitDomain>.
+	// Shared by the om CLI and the web front so both derive the canonical
+	// VMAT address of a user the same way.
+	ExitDomain       = "onionmail.info"
 	DefaultLogo      = "/img/OM-BL.gif"
 	DefaultSmallLogo = ""
 	LogoMaxBytes     = 5 * 1024 * 1024

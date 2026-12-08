@@ -94,6 +94,8 @@ func main() {
 		fmt.Println("           om user new --name NAME [--exit-name EXIT] [--exit-server SERVER] [--passwd]")
 		fmt.Println("           om user rm NAME")
 		fmt.Println("           om user stat [NAME] [--max N]")
+		fmt.Println("           om user ban <user@domain.onion> [--reason TEXT] [--duration SPEC] [--scope LIST] [--dry-run] [--yes] [--json] [--force]")
+		fmt.Println("           om user unban <user@domain.onion> [--scope LIST] [--force] [--json]")
 	case "status":
 		statusCmd()
 	case "check":
