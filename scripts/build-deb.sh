@@ -161,7 +161,8 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 EOF
 
-<<<<<<< ours
+        # postrm comes from the upstream package and may be absent.
+        [ -f "$WORK/pkg/DEBIAN/postrm" ] || : > "$WORK/pkg/DEBIAN/postrm"
         chmod 0755 "$WORK/pkg/DEBIAN/postinst" "$WORK/pkg/DEBIAN/prerm" "$WORK/pkg/DEBIAN/postrm"
 
         (
@@ -177,27 +178,7 @@ EOF
                 cd "$OUT_DIR"
                 sha256sum "$OUT_DEB" > "$OUT_DEB.sha256"
         )
-        printf 'Package: %s\nChecksum: %s\n' "$OUT_DIR/$OUT_DEB" "$OUT_DIR/$OUT_DEB.sha256"
-=======
-	# postrm comes from the upstream package and may be absent.
-	[ -f "$WORK/pkg/DEBIAN/postrm" ] || : > "$WORK/pkg/DEBIAN/postrm"
-	chmod 0755 "$WORK/pkg/DEBIAN/postinst" "$WORK/pkg/DEBIAN/prerm" "$WORK/pkg/DEBIAN/postrm"
-
-	(
-		cd "$WORK/pkg"
-		find . -type f ! -path './DEBIAN/*' -print0 |
-			sort -z |
-			xargs -0 md5sum |
-			sed 's#  \./#  #' > DEBIAN/md5sums
-	)
-
-	dpkg-deb --root-owner-group -Zxz --build "$WORK/pkg" "$OUT_DIR/$OUT_DEB"
-	(
-		cd "$OUT_DIR"
-		sha256sum "$OUT_DEB" > "$OUT_DEB.sha256"
-	)
-	printf 'Package: %s\nChecksum: %s\n' "$OUT_DIR/$OUT_DEB" "$(cut -d' ' -f1 < "$OUT_DIR/$OUT_DEB.sha256")"
->>>>>>> theirs
+        printf 'Package: %s\nChecksum: %s\n' "$OUT_DIR/$OUT_DEB" "$(cut -d' ' -f1 < "$OUT_DIR/$OUT_DEB.sha256")"
 }
 
 for a in $ARCHS; do

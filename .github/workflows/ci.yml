@@ -15,6 +15,10 @@ env:
   IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/onionmail-reborn
   CHANGELOG: CHANGELOG.md
 
+# Минимальные права по умолчанию; джобы переопределяют при необходимости
+permissions:
+  contents: read
+
 jobs:
   # ──────────────────────────────
   # 0. Определение изменённых путей + флаг "!nr"
@@ -33,9 +37,19 @@ jobs:
 
       - name: Detect changed paths and !nr flag
         id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        # Значения github.event.* передаются только через env: прямая
+        # интерполяция ${{ ... }} внутри run подвержена script injection.
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            BEFORE="${{ github.event.before }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            BEFORE="$PUSH_BEFORE"
             AFTER="${{ github.sha }}"
 
             # Новый бранч / форс-пуш — считаем, что менялось всё: полный CI
@@ -44,11 +58,11 @@ jobs:
               exit 0
             fi
 
-            MSG="${{ github.event.head_commit.message }}"
+            MSG="$HEAD_MSG"
           else
-            BEFORE="${{ github.event.pull_request.base.sha }}"
-            AFTER="${{ github.event.pull_request.head.sha }}"
-            MSG="${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}"
+            BEFORE="$PR_BASE"
+            AFTER="$PR_HEAD"
+            MSG="$PR_TITLE $PR_BODY"
           fi
 
           CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" || true)
@@ -80,16 +94,13 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-latest
-<<<<<<< ours
     needs: changes
     if: |
       needs.changes.result == 'failure' ||
       needs.changes.outputs.docs_only != 'true' ||
       needs.changes.outputs.nr_flag == 'true'
-=======
     permissions:
       contents: read
->>>>>>> theirs
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -198,7 +209,6 @@ jobs:
   release:
     name: Release (!nr)
     runs-on: ubuntu-latest
-<<<<<<< ours
     needs: [test, docker-build-check, security-scan]
     # срабатывает только при пуше и только если в сообщении коммита есть "!nr <версия>"
     if: |
@@ -209,10 +219,6 @@ jobs:
       contents: write   # чтобы создавать Release
     env:
       HEAD_MSG: ${{ github.event.head_commit.message }}
-=======
-    permissions:
-      contents: read
->>>>>>> theirs
     steps:
       - name: Checkout
         uses: actions/checkout@v4
