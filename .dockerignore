@@ -9,9 +9,6 @@ CONTRIBUTING.md
 README.md
 docker-compose*.yml
 host_tor_setup.sh
-front.py
-om.py
-voucher.py
 ap.png
 ap1.png
 main-page.png

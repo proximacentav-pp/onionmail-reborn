@@ -280,7 +280,6 @@ internal/omtui/               интерактивное меню setup
 languages.json                переводы интерфейса
 guide.md                      руководство администратора (5 языков)
 theme/                        локальные изображения облаков и иконки тем
-front.py                      Python front (не используется Docker-сборкой)
 host_tor_setup.sh             публикация hidden service на хосте
 onionmail_*.deb*              оригинальный пакет OnionMail и контрольная сумма
 onionmail-reborn_*.deb*       собранный пакет OnionMail Reborn и контрольная сумма
