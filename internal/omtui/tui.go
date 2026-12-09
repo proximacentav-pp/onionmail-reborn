@@ -51,7 +51,7 @@ func Run(st omcore.State, b *olang.Bundle) int {
 		lang = "en"
 	}
 	u := &UI{st: st, lang: lang, b: b, msgOK: true,
-		cats: []string{"1. Main", "2. Admin access", "3. Limits", "4. Server friends", "5. Registration", "6. Tor", "7. Design", "8. ControlPort", "9. Backups"}}
+		cats: []string{"1. Main", "2. Admin access", "3. Limits", "4. Server friends", "5. Registration", "6. Tor", "7. Design", "8. ControlPort", "9. Backups", "10. IMAP (beta)"}}
 	if !u.setupTerm() {
 		fmt.Fprintln(os.Stderr, "om setup: cannot configure the terminal")
 		return 1
@@ -346,7 +346,7 @@ func (u *UI) draw() {
 	}
 	narrow := u.cols < 120
 	if narrow {
-		groups := [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7, 8}}
+		groups := [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7, 8}, {9}}
 		for row, group := range groups {
 			x := 2
 			for _, i := range group {
@@ -520,6 +520,15 @@ func (u *UI) items() []item {
 			out = append(out, item{"No backups.", "info", "backup_empty"})
 		}
 		return out
+	case 9:
+		out := []item{
+			{"IMAP (beta)", "bool", "imap_enabled"},
+			{"IMAP port", "int", "imap_port"},
+			{"IMAP password mode", "choice", "imap_password_mode"},
+			{"IMAP status", "info", "imap_status"},
+			{"Save", "action", "save"},
+		}
+		return out
 	}
 	tor := omcore.Obj(st, "tor")
 	out := []item{{"Tor mode", "choice", "tor_mode"}}
@@ -620,6 +629,25 @@ func (u *UI) valueFor(it item) string {
 			return v
 		}
 		return strings.Repeat("*", min(20, len(v)))
+	case "imap_enabled":
+		return u.onOff(omcore.Bool(omcore.Obj(st, "imap"), "enabled", false))
+	case "imap_port":
+		return fmt.Sprint(omcore.Int(omcore.Obj(st, "imap"), "port", omcore.DefaultIMAPPort))
+	case "imap_password_mode":
+		if omcore.StrDef(omcore.Obj(st, "imap"), "password_mode", "pop3") == "separate" {
+			return u.t("Separate password")
+		}
+		return u.t("Same as POP3")
+	case "imap_status":
+		imapOn, imapPort, imapMode := omcore.IMAPFromState(st)
+		if !imapOn {
+			return u.t("Disabled")
+		}
+		mode := u.t("Same as POP3")
+		if imapMode == "separate" {
+			mode = u.t("Separate password")
+		}
+		return u.t("Port") + " " + fmt.Sprint(imapPort) + ", " + mode
 	}
 	if strings.HasPrefix(key, "reg_") {
 		return u.onOff(omcore.Bool(omcore.Obj(st, "registration"), key[4:], true))
@@ -1359,6 +1387,11 @@ func (u *UI) setValue(it item, val string) {
 	case "control_root_password":
 		omcore.Obj(st, "control")["root_password"] = val
 		return
+	case "imap_port":
+		if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+			omcore.Obj(st, "imap")["port"] = n
+		}
+		return
 	}
 	switch key {
 	case "server_name", "onion", "nick", "locale", "admin_password":
@@ -1421,6 +1454,11 @@ func (u *UI) toggleBool(it item) {
 		if !v {
 			ctrl["ssh_mode"] = "unactive"
 		}
+		return
+	}
+	if key == "imap_enabled" {
+		im := omcore.Obj(st, "imap")
+		im["enabled"] = !omcore.Bool(im, "enabled", false)
 		return
 	}
 	if _, ok := st[key]; ok {
@@ -1634,6 +1672,17 @@ func (u *UI) handle(it item) {
 			r := u.choose("Default theme", []string{"Light", "Dark"}, cur)
 			if r >= 0 {
 				omcore.Obj(u.st, "design")["theme"] = modes[r]
+			}
+		case "imap_password_mode":
+			modes := []string{"pop3", "separate"}
+			cur := 0
+			if omcore.StrDef(omcore.Obj(u.st, "imap"), "password_mode", "pop3") == "separate" {
+				cur = 1
+			}
+			r := u.choose("IMAP password", []string{"Same as POP3", "Separate password"}, cur)
+			if r >= 0 {
+				omcore.Obj(u.st, "imap")["password_mode"] = modes[r]
+				u.sel = 0
 			}
 		case "control_ssh_mode":
 			modes := []string{"sshtunnel", "unactive"}

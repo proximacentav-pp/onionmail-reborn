@@ -951,18 +951,26 @@ func humanSize(n int) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 }
 
+var (
+	// RE2 has no backreferences, so script and style bodies are stripped
+	// by two explicit alternatives instead of `</\1>` (which compiled
+	// only lazily before and panicked on the first HTML message view).
+	htmlToTextScriptRe = regexp.MustCompile(`(?is)<script[^>]*>.*?</script\s*>|<style[^>]*>.*?</style\s*>`)
+	htmlToTextBlockRe  = regexp.MustCompile(`(?i)<(br|p|div|tr|li|h[1-6]|blockquote)[^>]*>`)
+	htmlToTextEndRe    = regexp.MustCompile(`(?i)</(p|div|tr|li|h[1-6]|blockquote)>`)
+	htmlToTextTagRe    = regexp.MustCompile(`(?s)<[^>]+>`)
+	htmlToTextNLRe     = regexp.MustCompile(`\n{3,}`)
+)
+
+// htmlToText strips markup from an HTML message body. The patterns are
+// constant, so they compile once instead of on every message view.
 func htmlToText(data string) string {
-	reScript := regexp.MustCompile(`(?is)<(script|style)[^>]*>.*?</\1>`)
-	data = reScript.ReplaceAllString(data, "")
-	reBlock := regexp.MustCompile(`(?i)<(br|p|div|tr|li|h[1-6]|blockquote)[^>]*>`)
-	data = reBlock.ReplaceAllString(data, "\n")
-	reEnd := regexp.MustCompile(`(?i)</(p|div|tr|li|h[1-6]|blockquote)>`)
-	data = reEnd.ReplaceAllString(data, "\n")
-	reTag := regexp.MustCompile(`(?s)<[^>]+>`)
-	data = reTag.ReplaceAllString(data, "")
+	data = htmlToTextScriptRe.ReplaceAllString(data, "")
+	data = htmlToTextBlockRe.ReplaceAllString(data, "\n")
+	data = htmlToTextEndRe.ReplaceAllString(data, "\n")
+	data = htmlToTextTagRe.ReplaceAllString(data, "")
 	data = html.UnescapeString(data)
-	reNL := regexp.MustCompile(`\n{3,}`)
-	data = reNL.ReplaceAllString(data, "\n\n")
+	data = htmlToTextNLRe.ReplaceAllString(data, "\n\n")
 	return strings.TrimSpace(data)
 }
 
@@ -1501,10 +1509,16 @@ func fmtInt(num int64) string {
 	return out
 }
 
+var (
+	credsTagRe  = regexp.MustCompile(`<[^>]+>`)
+	credsSMTPRe = regexp.MustCompile(`(?i)SMTP\s+Password\s*:?\s*([^\s<]{8,})`)
+	credsPOP3Re = regexp.MustCompile(`(?i)POP3\s+Password\s*:?\s*([^\s<]{8,})`)
+)
+
 func parseSuccessCreds(text string) (string, string) {
-	plain := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(text, " "))
-	sm := regexp.MustCompile(`(?i)SMTP\s+Password\s*:?\s*([^\s<]{8,})`).FindStringSubmatch(plain)
-	po := regexp.MustCompile(`(?i)POP3\s+Password\s*:?\s*([^\s<]{8,})`).FindStringSubmatch(plain)
+	plain := html.UnescapeString(credsTagRe.ReplaceAllString(text, " "))
+	sm := credsSMTPRe.FindStringSubmatch(plain)
+	po := credsPOP3Re.FindStringSubmatch(plain)
 	if sm != nil && po != nil {
 		return sm[1], po[1]
 	}
@@ -1528,6 +1542,11 @@ func validExitLogin(name string) bool {
 	return true
 }
 
+var (
+	seedSMTPRe = regexp.MustCompile(`(?i)SMTP\s+Password\s*:?\s*(\S+)`)
+	seedPOP3Re = regexp.MustCompile(`(?i)POP3\s+Password\s*:?\s*(\S+)`)
+)
+
 func (s *Server) registrySeed() error {
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
@@ -1536,8 +1555,8 @@ func (s *Server) registrySeed() error {
 	sysop := filepath.Join(s.MailDir, "sysop.txt")
 	if b, err := os.ReadFile(sysop); err == nil {
 		text := string(b)
-		sm := regexp.MustCompile(`(?i)SMTP\s+Password\s*:?\s*(\S+)`).FindStringSubmatch(text)
-		po := regexp.MustCompile(`(?i)POP3\s+Password\s*:?\s*(\S+)`).FindStringSubmatch(text)
+		sm := seedSMTPRe.FindStringSubmatch(text)
+		po := seedPOP3Re.FindStringSubmatch(text)
 		if sm != nil && po != nil {
 			entry := data.Users["sysop"]
 			if entry == nil {

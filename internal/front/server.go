@@ -41,7 +41,29 @@ const (
 	MaxFormBody = 320_000
 	// MaxProxyBody caps bodies proxied verbatim to the upstream server.
 	MaxProxyBody = 10_000_000
+
+	// stateCacheTTL limits how often omState re-stats state.json. Without
+	// it every request paid 1-3 os.Stat syscalls (defaultTheme, admin
+	// flags, limits all go through omState). Config changes made via the
+	// admin panel still take effect immediately: omStateSave drops the
+	// cached value, and after the TTL an mtime check keeps foreign writes
+	// visible too.
+	stateCacheTTL = 2 * time.Second
 )
+
+// upstreamTransport builds the HTTP transport used for every proxied
+// request to the loopback upstream server. Keep-alives were previously
+// disabled, which forced a fresh TCP connection (and its teardown) for
+// every proxied page; the pool below reuses connections instead. The
+// upstream is always 127.0.0.1:18001, so pooling is safe.
+func upstreamTransport() *http.Transport {
+	return &http.Transport{
+		DisableCompression:  true,
+		MaxIdleConns:        64,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     90 * time.Second,
+	}
+}
 
 type Server struct {
 	Nick         string
@@ -64,13 +86,34 @@ type Server struct {
 	Client       *http.Client
 	Log          io.Writer
 
-	mu       sync.Mutex
-	sessions map[string]*Session
-	regMu    sync.Mutex
-	sentMu   sync.Mutex
-	stateMu  sync.Mutex
-	stateMod time.Time
-	stateVal map[string]any
+	mu           sync.Mutex
+	sessions     map[string]*Session
+	regMu        sync.Mutex
+	sentMu       sync.Mutex
+	stateMu      sync.Mutex
+	stateMod     time.Time
+	stateChecked time.Time
+	stateVal     map[string]any
+
+	// vendorCache memoizes the compiled vendor translation regex per
+	// language: building it sorts every key and compiles a large
+	// alternation, which used to happen on every proxied HTML page.
+	vendorMu    sync.Mutex
+	vendorCache map[string]*regexp.Regexp
+
+	// themeCache keeps the small set of theme images (6 files, a few
+	// hundred KB at most) in memory instead of re-reading them from
+	// disk on every /theme-assets request.
+	themeMu    sync.Mutex
+	themeCache map[string][]byte
+
+	// imapMu guards the beta IMAP listener managed by imapSupervisor:
+	// the listener follows the "imap" section of om.json and appears
+	// or disappears without an om-front restart.
+	imapMu   sync.Mutex
+	imapLn   net.Listener
+	imapPort int
+	imapMode string
 
 	httpMu                       sync.Mutex
 	http2, http403, http4, http5 int64
@@ -142,11 +185,8 @@ func NewServer() (*Server, error) {
 		DefaultTheme: theme, Bundle: b,
 		AdminToken: randomToken(24),
 		Client: &http.Client{
-			Timeout: 240 * time.Second,
-			Transport: &http.Transport{
-				DisableCompression: true,
-				DisableKeepAlives:  true,
-			},
+			Timeout:       240 * time.Second,
+			Transport:     upstreamTransport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		Log:      os.Stdout,
@@ -220,6 +260,7 @@ func (s *Server) Serve() error {
 	fmt.Fprintf(s.Log, "front ready for %s (webmail /web, upstream %s)\n", s.Onion, s.Upstream)
 	go s.startControlGate()
 	go s.serverStatsLoop()
+	go s.imapSupervisor()
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           s,
@@ -522,7 +563,7 @@ func (s *Server) sendBytes(w http.ResponseWriter, r *http.Request, code int, dat
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "+scriptCSP()+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "+scriptCSPValue+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	for _, kv := range extra {
 		w.Header().Add(kv[0], kv[1])
@@ -556,10 +597,24 @@ func (s *Server) serveThemeAsset(ctx *reqCtx, w http.ResponseWriter, r *http.Req
 		s.sendHTML(w, r, 404, "<h1>404</h1>", nil)
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(s.ThemeDir, name))
-	if err != nil {
-		s.sendHTML(w, r, 404, "<h1>404</h1>", nil)
-		return
+	// Theme files are read-only assets served on every page hit: serve
+	// them from memory after the first load instead of hitting the disk.
+	s.themeMu.Lock()
+	data, ok := s.themeCache[name]
+	s.themeMu.Unlock()
+	if !ok {
+		var err error
+		data, err = os.ReadFile(filepath.Join(s.ThemeDir, name))
+		if err != nil {
+			s.sendHTML(w, r, 404, "<h1>404</h1>", nil)
+			return
+		}
+		s.themeMu.Lock()
+		if s.themeCache == nil {
+			s.themeCache = map[string][]byte{}
+		}
+		s.themeCache[name] = data
+		s.themeMu.Unlock()
 	}
 	s.sendBytes(w, r, 200, data, ctype, nil)
 }
@@ -700,18 +755,23 @@ func (s *Server) maxMessageBytes() int64 {
 }
 
 func (s *Server) omState() map[string]any {
-	path := omcore.StatePath
-	st, err := os.Stat(path)
-	if err != nil {
-		return map[string]any{}
-	}
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
+	if s.stateVal != nil && time.Since(s.stateChecked) < stateCacheTTL {
+		return s.stateVal
+	}
+	s.stateChecked = time.Now()
+	st, err := os.Stat(omcore.StatePath)
+	if err != nil {
+		s.stateVal = nil
+		return map[string]any{}
+	}
 	if s.stateVal != nil && st.ModTime().Equal(s.stateMod) {
 		return s.stateVal
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(omcore.StatePath)
 	if err != nil {
+		s.stateVal = nil
 		return map[string]any{}
 	}
 	var v map[string]any
@@ -726,7 +786,14 @@ func (s *Server) omState() map[string]any {
 func (s *Server) omStateSave(st map[string]any) {
 	if err := omcore.StateSave(omcore.State(st)); err != nil {
 		s.logf("state save failed: %v", err)
+		return
 	}
+	// Drop the cached state so the next omState() re-reads the file we
+	// just wrote instead of serving the previous TTL-stale copy.
+	s.stateMu.Lock()
+	s.stateVal = nil
+	s.stateChecked = time.Time{}
+	s.stateMu.Unlock()
 }
 
 func (s *Server) controlCommand(cmd string, timeout time.Duration) (string, error) {
@@ -917,8 +984,7 @@ func (s *Server) disabledLogon(ctx *reqCtx, w http.ResponseWriter, r *http.Reque
 	}
 	msg := []byte(`<div class="perro" id="perrostr">` + html.EscapeString(text) + `</div>`)
 	if bytes.Contains(data, []byte(`id="perrostr"`)) {
-		re := regexp.MustCompile(`(?is)<div class="perro" id="perrostr">.*?</div>`)
-		data = re.ReplaceAll(data, msg)
+		data = perroRe.ReplaceAll(data, msg)
 	} else if bytes.Contains(data, []byte("</body>")) {
 		data = bytes.Replace(data, []byte("</body>"), append(msg, []byte("</body>")...), 1)
 	}
@@ -1162,13 +1228,19 @@ func isAdminPath(path string) bool {
 	return strings.HasPrefix(path, "/admin/")
 }
 
+var perroRe = regexp.MustCompile(`(?is)<div class="perro" id="perrostr">.*?</div>`)
+
+var adminMenuLogoutRe = regexp.MustCompile(`(?i)<div><a href="/admin/logout\.html"`)
+
+var adminMenuCliRe = regexp.MustCompile(`(?i)<div class="cli"`)
+
 func (s *Server) injectAdminMenu(ctx *reqCtx, data []byte) []byte {
 	if !isAdminPath(ctx.path) || bytes.Contains(data, []byte(`href="/admin/server.html"`)) {
 		return data
 	}
 	link := []byte(`<div><a href="/admin/server.html">` + html.EscapeString(ctx.t("Server")) + `</a></div>`)
-	for _, pat := range []string{`(?i)<div><a href="/admin/logout\.html"`, `(?i)<div class="cli"`} {
-		if loc := regexp.MustCompile(pat).FindIndex(data); loc != nil {
+	for _, re := range []*regexp.Regexp{adminMenuLogoutRe, adminMenuCliRe} {
+		if loc := re.FindIndex(data); loc != nil {
 			out := make([]byte, 0, len(data)+len(link))
 			out = append(out, data[:loc[0]]...)
 			out = append(out, link...)
@@ -1249,6 +1321,11 @@ var yourLogoLinkRe = regexp.MustCompile(`(?i)href="https?://[^"]*yourlogo\.html"
 
 var logonMenuRe = regexp.MustCompile(`(?is)<div[^>]*>\s*<a[^>]*href="[^"]*logon\.html"[^>]*>.*?</a>\s*</div>`)
 
+// scriptCSPValue precomputes the hash-based CSP script-src list once at
+// startup: sendBytes runs for every response and used to redo two
+// sha256+base64 computations per request.
+var scriptCSPValue = scriptCSP()
+
 func hideLogonMenu(data []byte) []byte {
 	return logonMenuRe.ReplaceAll(data, nil)
 }
@@ -1309,6 +1386,38 @@ func (s *Server) translateVendorHTML(ctx *reqCtx, data []byte) []byte {
 		return data
 	}
 	text := string(data)
+	re := s.vendorRegex(ctx.lang, table)
+	text = re.ReplaceAllStringFunc(text, func(m string) string {
+		sub := re.FindStringSubmatch(m)
+		if sub == nil {
+			return m
+		}
+		return sub[1] + sub[2] + html.EscapeString(table[sub[3]]) + sub[4] + sub[5]
+	})
+	if dyn, ok := s.Bundle.VendorDynamic[ctx.lang]; ok && len(dyn) >= 2 {
+		text = vendorCreateRe.ReplaceAllStringFunc(text, func(m string) string {
+			sub := vendorCreateRe.FindStringSubmatch(m)
+			return sub[1] + sub[2] + html.EscapeString(strings.ReplaceAll(dyn[0], "{name}", sub[3])) + sub[4] + sub[5]
+		})
+		text = vendorLogonRe.ReplaceAllStringFunc(text, func(m string) string {
+			sub := vendorLogonRe.FindStringSubmatch(m)
+			return sub[1] + sub[2] + html.EscapeString(strings.ReplaceAll(dyn[1], "{name}", sub[3])) + sub[4] + sub[5]
+		})
+	}
+	return []byte(text)
+}
+
+// vendorRegex returns the compiled translation regex for lang, building and
+// memoizing it on first use. Compiling used to happen on every proxied HTML
+// page: it sorts the whole key set and compiles an alternation with hundreds
+// of branches. The bundle is immutable after load, so a per-language cache is
+// exact.
+func (s *Server) vendorRegex(lang string, table map[string]string) *regexp.Regexp {
+	s.vendorMu.Lock()
+	defer s.vendorMu.Unlock()
+	if re, ok := s.vendorCache[lang]; ok {
+		return re
+	}
 	keys := make([]string, 0, len(table))
 	for k := range table {
 		keys = append(keys, k)
@@ -1324,27 +1433,18 @@ func (s *Server) translateVendorHTML(ctx *reqCtx, data []byte) []byte {
 		quoted[i] = regexp.QuoteMeta(k)
 	}
 	re := regexp.MustCompile(`(?s)(>)(\s*)(` + strings.Join(quoted, "|") + `)(\s*)(<)`)
-	text = re.ReplaceAllStringFunc(text, func(m string) string {
-		sub := re.FindStringSubmatch(m)
-		if sub == nil {
-			return m
-		}
-		return sub[1] + sub[2] + html.EscapeString(table[sub[3]]) + sub[4] + sub[5]
-	})
-	if dyn, ok := s.Bundle.VendorDynamic[ctx.lang]; ok && len(dyn) >= 2 {
-		cre := regexp.MustCompile(`(?s)(>)(\s*)Create Your (.+?) Mail Account(\s*)(<)`)
-		text = cre.ReplaceAllStringFunc(text, func(m string) string {
-			sub := cre.FindStringSubmatch(m)
-			return sub[1] + sub[2] + html.EscapeString(strings.ReplaceAll(dyn[0], "{name}", sub[3])) + sub[4] + sub[5]
-		})
-		lre := regexp.MustCompile(`(?s)(>)(\s*)Logon to (.+?) Mail server(\s*)(<)`)
-		text = lre.ReplaceAllStringFunc(text, func(m string) string {
-			sub := lre.FindStringSubmatch(m)
-			return sub[1] + sub[2] + html.EscapeString(strings.ReplaceAll(dyn[1], "{name}", sub[3])) + sub[4] + sub[5]
-		})
+	if s.vendorCache == nil {
+		s.vendorCache = map[string]*regexp.Regexp{}
 	}
-	return []byte(text)
+	s.vendorCache[lang] = re
+	return re
 }
+
+// vendorCreateRe and vendorLogonRe handle the dynamic "{name}" vendor
+// strings; their patterns never change, so they compile once at startup.
+var vendorCreateRe = regexp.MustCompile(`(?s)(>)(\s*)Create Your (.+?) Mail Account(\s*)(<)`)
+
+var vendorLogonRe = regexp.MustCompile(`(?s)(>)(\s*)Logon to (.+?) Mail server(\s*)(<)`)
 
 func urlParseQuery(raw string) (map[string][]string, error) {
 	vals, err := parseQuery(raw)

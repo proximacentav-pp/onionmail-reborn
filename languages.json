@@ -1124,6 +1124,69 @@
       "fr": "Modifier",
       "ru": "Изменить",
       "es": "Editar"
+    },
+    "10. IMAP (beta)": {
+      "ru": "10. IMAP (beta)",
+      "de": "10. IMAP (beta)",
+      "fr": "10. IMAP (beta)",
+      "en": "10. IMAP (beta)",
+      "es": "10. IMAP (beta)"
+    },
+    "IMAP (beta)": {
+      "ru": "IMAP (beta)",
+      "de": "IMAP (beta)",
+      "fr": "IMAP (beta)",
+      "en": "IMAP (beta)",
+      "es": "IMAP (beta)"
+    },
+    "IMAP port": {
+      "ru": "Порт IMAP",
+      "de": "IMAP-Port",
+      "fr": "Port IMAP",
+      "en": "IMAP port",
+      "es": "Puerto IMAP"
+    },
+    "IMAP password mode": {
+      "ru": "Пароль IMAP",
+      "de": "IMAP-Passwort",
+      "fr": "Mot de passe IMAP",
+      "en": "IMAP password mode",
+      "es": "Contraseña IMAP"
+    },
+    "IMAP password": {
+      "ru": "Пароль IMAP",
+      "de": "IMAP-Passwort",
+      "fr": "Mot de passe IMAP",
+      "en": "IMAP password",
+      "es": "Contraseña IMAP"
+    },
+    "Same as POP3": {
+      "ru": "Как у POP3",
+      "de": "Wie POP3",
+      "fr": "Comme POP3",
+      "en": "Same as POP3",
+      "es": "Igual que POP3"
+    },
+    "Separate password": {
+      "ru": "Отдельный пароль",
+      "de": "Eigenes Passwort",
+      "fr": "Mot de passe séparé",
+      "en": "Separate password",
+      "es": "Contraseña separada"
+    },
+    "IMAP status": {
+      "ru": "Статус IMAP",
+      "de": "IMAP-Status",
+      "fr": "Statut IMAP",
+      "en": "IMAP status",
+      "es": "Estado IMAP"
+    },
+    "Port": {
+      "ru": "Порт",
+      "de": "Port",
+      "fr": "Port",
+      "en": "Port",
+      "es": "Puerto"
     }
   },
   "front": {

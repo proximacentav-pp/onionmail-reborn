@@ -66,6 +66,12 @@ const (
 	controlSSHDConf    = ControlSSHDir + "/sshd.conf"
 	controlSSHHomeRoot = "/var/lib/onionmail/ssh-home"
 	controlManagedUser = ControlSSHDir + "/managed_user"
+
+	// IMAP (beta) is served by om-front on the loopback address next to
+	// the POP3 backend.  Users either authenticate with their POP3
+	// password (password_mode "pop3") or with a separate IMAP password
+	// issued through the webmail (password_mode "separate").
+	DefaultIMAPPort = 20143
 )
 
 type SSHAlgorithm struct {
@@ -382,6 +388,25 @@ func ControlSSHFromState(st State) (enabled bool, port int, user, mode string) {
 		mode = "unactive"
 	}
 	return enabled, port, user, mode
+}
+
+// IMAPFromState returns the IMAP (beta) service settings from om.json:
+// whether the IMAP listener is enabled, the port it must listen on and
+// the user password mode ("pop3" = POP3 password, "separate" = per-user
+// IMAP password issued by the webmail).  Invalid or missing values fall
+// back to the safe defaults (disabled, DefaultIMAPPort, POP3 mode).
+func IMAPFromState(st State) (enabled bool, port int, passwordMode string) {
+	imap := Obj(st, "imap")
+	enabled = Bool(imap, "enabled", false)
+	port = Int(imap, "port", DefaultIMAPPort)
+	if port < 1024 || port > 65535 {
+		port = DefaultIMAPPort
+	}
+	passwordMode = StrDef(imap, "password_mode", "pop3")
+	if passwordMode != "pop3" && passwordMode != "separate" {
+		passwordMode = "pop3"
+	}
+	return enabled, port, passwordMode
 }
 
 func ControlSSHPaths() (hostKey, clientKey, knownHosts, conf, authorizedDir, managedUser string) {
@@ -1549,6 +1574,10 @@ func torrcText(st State) string {
 		"HiddenServicePort 110 127.0.0.1:20110",
 		"HiddenServicePort 80 127.0.0.1:18000",
 	}
+	imapEnabled, imapPort, _ := IMAPFromState(st)
+	if imapEnabled {
+		lines = append(lines, fmt.Sprintf("HiddenServicePort 143 127.0.0.1:%d", imapPort))
+	}
 	var bridges []string
 	for _, x := range strings.Split(strings.ReplaceAll(Str(tor, "bridge_lines"), ",", "\n"), "\n") {
 		if x = strings.TrimSpace(x); x != "" {
@@ -1930,6 +1959,19 @@ func Validate(st State) []string {
 	if _, ok := SSHAlgoByID(sshAlgo); !ok {
 		errs = append(errs, "encrypted telnet algorithm: invalid")
 	}
+	imapPort := Int(Obj(st, "imap"), "port", DefaultIMAPPort)
+	if imapPort < 1024 || imapPort > 65535 {
+		errs = append(errs, "IMAP port: 1024..65535")
+	} else {
+		switch imapPort {
+		case 9050, 18000, 18001, 19050, 20025, 20110, ctrlPort, sshPort:
+			errs = append(errs, "IMAP port: conflicts with a service port")
+		}
+	}
+	imapMode := StrDef(Obj(st, "imap"), "password_mode", "pop3")
+	if imapMode != "pop3" && imapMode != "separate" {
+		errs = append(errs, "IMAP password mode: must be pop3 or separate")
+	}
 	logo := Str(Obj(st, "design"), "logo")
 	if logo == "" || regexp.MustCompile(`\s`).MatchString(logo) {
 		errs = append(errs, "logo: invalid path")
@@ -2050,6 +2092,7 @@ func BootEnv() {
 	}
 	ctrlEnabled, ctrlPort := ControlFromState(st)
 	sshEnabled, sshPort, sshUser, sshMode := ControlSSHFromState(st)
+	imapEnabled, imapPort, imapMode := IMAPFromState(st)
 	vals := [][2]string{
 		{"NICK", StrDef(st, "nick", "onionmail")},
 		{"CONTROL_ENABLED", map[bool]string{true: "1", false: "0"}[ctrlEnabled]},
@@ -2071,6 +2114,9 @@ func BootEnv() {
 		{"WEB_BIND", StrDef(st, "web_bind", "127.0.0.1")},
 		{"SYSOP_SMTP_PASSWORD", Str(st, "sysop_smtp_password")},
 		{"SYSOP_POP3_PASSWORD", Str(st, "sysop_pop3_password")},
+		{"IMAP_ENABLED", map[bool]string{true: "1", false: "0"}[imapEnabled]},
+		{"IMAP_PORT", strconv.Itoa(imapPort)},
+		{"IMAP_PASSWORD_MODE", imapMode},
 	}
 	raw := false
 	for _, arg := range os.Args[2:] {
@@ -2168,6 +2214,22 @@ func SaveEnv(v map[string]string) error {
 			return fmt.Errorf(name + ": 8-128 printable chars, no spaces (leave empty for a random one)")
 		}
 	}
+	imapOn := BoolStr(trim("IMAP_ENABLED"))
+	imapPort := DefaultIMAPPort
+	if raw := trim("IMAP_PORT"); raw != "" {
+		p, err := strconv.Atoi(raw)
+		if err != nil || p < 1024 || p > 65535 {
+			return fmt.Errorf("IMAP_PORT: 1024..65535")
+		}
+		imapPort = p
+	}
+	imapMode := trim("IMAP_PASSWORD_MODE")
+	if imapMode == "" {
+		imapMode = "pop3"
+	}
+	if imapMode != "pop3" && imapMode != "separate" {
+		return fmt.Errorf("IMAP_PASSWORD_MODE: pop3 or separate required")
+	}
 	err := UpdateState(func(st State) error {
 		if nick != "" {
 			st["nick"] = nick
@@ -2194,6 +2256,10 @@ func SaveEnv(v map[string]string) error {
 		if sysopPOP3 != "" {
 			st["sysop_pop3_password"] = sysopPOP3
 		}
+		imap := Obj(st, "imap")
+		imap["enabled"] = imapOn
+		imap["port"] = imapPort
+		imap["password_mode"] = imapMode
 		st["env_configured"] = true
 		return nil
 	})
@@ -2234,6 +2300,14 @@ func WriteEnvFile() error {
 	}
 	if p := Str(st, "sysop_pop3_password"); p != "" {
 		lines = append(lines, "SYSOP_POP3_PASSWORD="+p)
+	}
+	imapEnabled, imapPort, imapMode := IMAPFromState(st)
+	if imapEnabled {
+		lines = append(lines,
+			"IMAP_ENABLED=1",
+			"IMAP_PORT="+strconv.Itoa(imapPort),
+			"IMAP_PASSWORD_MODE="+imapMode,
+		)
 	}
 	mode600 := os.FileMode(0o600)
 	return WriteKeep(EnvFile, strings.Join(lines, "\n")+"\n", &mode600)

@@ -5,6 +5,9 @@ NICK="${ONIONMAIL_NICK:-onionmail}"
 DISPLAY_NAME="${ONIONMAIL_DISPLAY_NAME:-example}"
 SMTP_PORT=20025
 POP3_PORT=20110
+IMAP_PORT=20143
+IMAP_ENABLED=0
+IMAP_PASSWORD_MODE=pop3
 WEB_PORT=18000
 WEB_BIND="${WEB_BIND:-127.0.0.1}"
 HTTP_BACKEND_PORT=18001
@@ -141,7 +144,7 @@ mkdir -p /var/log/onionmail 2>/dev/null || true
 if [ -f /etc/onionmail/om.json ] && [ -x /usr/local/bin/om ]; then
   while IFS= read -r -d '' key && IFS= read -r -d '' val; do
     case "$key" in
-      NICK|CONTROL_ENABLED|CONTROL_PORT|CONTROL_UPSTREAM_IP|CONTROL_SSH_ENABLED|CONTROL_SSH_PORT|CONTROL_SSH_USER|CONTROL_SSH_MODE|DISPLAY_NAME|ONION|LOCALE|TOR_MODE|TOR_IP|TOR_PORT|USE_HOST_TOR|CAPTCHA_DISABLE|DEFAULT_THEME|WEB_BIND|SYSOP_SMTP_PASSWORD|SYSOP_POP3_PASSWORD)
+      NICK|CONTROL_ENABLED|CONTROL_PORT|CONTROL_UPSTREAM_IP|CONTROL_SSH_ENABLED|CONTROL_SSH_PORT|CONTROL_SSH_USER|CONTROL_SSH_MODE|DISPLAY_NAME|ONION|LOCALE|TOR_MODE|TOR_IP|TOR_PORT|USE_HOST_TOR|CAPTCHA_DISABLE|DEFAULT_THEME|WEB_BIND|SYSOP_SMTP_PASSWORD|SYSOP_POP3_PASSWORD|IMAP_ENABLED|IMAP_PORT|IMAP_PASSWORD_MODE)
         # Skip empty values so they never wipe the defaults set above.
         if [ -n "$val" ]; then printf -v "$key" '%s' "$val"; fi
         ;;
@@ -260,6 +263,12 @@ elif [ "$TOR_MODE" = "internal" ]; then
   tor_init
 
   log "configuring internal tor (hidden service)"
+  # IMAP (beta): publish the IMAP port through the hidden service only
+  # when the service is enabled in om.json (om setup tab "10. IMAP").
+  IMAP_HS_LINE=""
+  if [ "${IMAP_ENABLED:-0}" = "1" ]; then
+    IMAP_HS_LINE="HiddenServicePort 143 127.0.0.1:${IMAP_PORT}"
+  fi
   if [ -f /etc/onionmail/om.json ] && [ -x /usr/local/bin/om ]; then
     if [ "$IS_ROOT" = 1 ]; then
       /usr/local/bin/om __torrc
@@ -274,6 +283,7 @@ HiddenServiceVersion 3
 HiddenServicePort 25 127.0.0.1:${SMTP_PORT}
 HiddenServicePort 110 127.0.0.1:${POP3_PORT}
 HiddenServicePort 80 127.0.0.1:${WEB_PORT}
+${IMAP_HS_LINE}
 EOF
     fi
   else
@@ -295,6 +305,7 @@ HiddenServiceVersion 3
 HiddenServicePort 25 127.0.0.1:${SMTP_PORT}
 HiddenServicePort 110 127.0.0.1:${POP3_PORT}
 HiddenServicePort 80 127.0.0.1:${WEB_PORT}
+${IMAP_HS_LINE}
 EOF
   fi
 

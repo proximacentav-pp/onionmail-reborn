@@ -53,11 +53,8 @@ func NewFrontOnly() (*Server, error) {
 		DefaultTheme: theme, Bundle: b,
 		AdminToken: randomToken(24),
 		Client: &http.Client{
-			Timeout: 240 * time.Second,
-			Transport: &http.Transport{
-				DisableCompression: true,
-				DisableKeepAlives:  true,
-			},
+			Timeout:       240 * time.Second,
+			Transport:     upstreamTransport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		Log:      os.Stdout,

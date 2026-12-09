@@ -152,7 +152,7 @@ func (s *Server) migrateRegistrySecrets() error {
 	data := s.loadRegistry()
 	changed := false
 	for _, entry := range data.Users {
-		for _, field := range []string{"smtp", "pop3"} {
+		for _, field := range []string{"smtp", "pop3", "imap"} {
 			v, ok := entry[field].(string)
 			if !ok || v == "" {
 				continue

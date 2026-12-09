@@ -20,6 +20,10 @@ const regLoginRow = `<tr><td>Login:</td><td><input type="text" name="om-localpar
 
 var voucherRe = regexp.MustCompile(`^[A-Za-z0-9._~+/=:@-]{1,128}$`)
 
+// exitRowRe removes the Exit Server row from the registration page when exit
+// registration is disabled; it is constant, so it compiles once.
+var exitRowRe = regexp.MustCompile(`(?s)<tr><td>Exit Server:</td>.*?</tr>`)
+
 // constEq compares secrets (CSRF/admin tokens) in constant time so token
 // values cannot be recovered via timing side channels.
 func constEq(a, b string) bool {
@@ -60,7 +64,7 @@ func (s *Server) registerPage(ctx *reqCtx, w http.ResponseWriter, r *http.Reques
 			data = bytes.Replace(data, []byte(regLoginRow), []byte(regLoginRow+extra), 1)
 		}
 		if !omcoreBoolDefault(reg, "exit_enabled", true) {
-			data = regexp.MustCompile(`(?s)<tr><td>Exit Server:</td>.*?</tr>`).ReplaceAll(data, nil)
+			data = exitRowRe.ReplaceAll(data, nil)
 		}
 		if omcoreBoolDefault(reg, "voucher_required", false) {
 			data = bytes.ReplaceAll(data, []byte("* = Not required."), []byte("* = Required: enter a valid voucher code."))
@@ -217,6 +221,21 @@ func (s *Server) registerPost(ctx *reqCtx, w http.ResponseWriter, r *http.Reques
 			}
 			s.setWebmailBlocked(login, blockWeb)
 		}()
+		// IMAP (beta): in separate password mode every new mailbox gets
+		// an IMAP password issued right away and shown together with the
+		// SMTP/POP3 passwords the backend printed above.
+		if imapPass, ok := s.imapIssuePassword(login); ok {
+			_, imapPort, _ := omcore.IMAPFromState(omcore.State(s.omState()))
+			noteText := ctx.tf("IMAP (beta) password for mail clients: {pass} (server {onion}, port {port}). The beta INBOX is read-only.",
+				map[string]string{"pass": imapPass, "onion": s.Onion, "port": strconv.Itoa(imapPort)})
+			note := []byte(`<div class="om-note">` + html.EscapeString(noteText) + `</div>`)
+			if bytes.Contains(data, []byte("</body>")) {
+				data = bytes.Replace(data, []byte("</body>"), append(note, []byte("</body>")...), 1)
+			} else {
+				data = append(data, note...)
+			}
+			headers.Del("Content-Length")
+		}
 	}
 	s.relay(ctx, w, r, status, headers, data)
 }
@@ -322,8 +341,9 @@ func (s *Server) inboxPage(ctx *reqCtx, sess *Session) string {
 		}
 	}
 	return s.pageShell(ctx, sess, "inbox", fmt.Sprintf(`<div class="top"><h1>%s</h1>
-<span class="muted">%s</span></div><div class="list">%s</div>`, html.EscapeString(ctx.t("Inbox")),
-		html.EscapeString(ctx.tf("Messages: {n}", map[string]string{"n": strconv.Itoa(len(items))})), rows.String()))
+<span class="muted">%s</span></div>%s<div class="list">%s</div>`, html.EscapeString(ctx.t("Inbox")),
+		html.EscapeString(ctx.tf("Messages: {n}", map[string]string{"n": strconv.Itoa(len(items))})),
+		s.imapNoteHTML(ctx, sess.User), rows.String()))
 }
 
 func pgpBadge(ctx *reqCtx, kind string) string {
