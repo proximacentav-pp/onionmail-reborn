@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -62,6 +63,8 @@ func userUsage() {
 	fmt.Fprintln(os.Stderr, "    --exit-server SRV   exit server domain used for the clearnet address;")
 	fmt.Fprintln(os.Stderr, "                        without it the best exit server is picked automatically")
 	fmt.Fprintln(os.Stderr, "    --passwd            ask for the POP3 and SMTP passwords interactively (like passwd);")
+	fmt.Fprintln(os.Stderr, "                        when stdin is not a terminal (pipe or docker exec -i) two")
+	fmt.Fprintln(os.Stderr, "                        plain lines are read instead, POP3 first, then SMTP;")
 	fmt.Fprintln(os.Stderr, "                        without it the server generates both passwords")
 	fmt.Fprintln(os.Stderr, "  om user rm NAME")
 	fmt.Fprintln(os.Stderr, "    ask Y/N and, when answered Y, delete the mailbox and all the user's data:")
@@ -504,19 +507,25 @@ func readYesNo() bool {
 }
 
 // askMailPassword reads a password pair from the terminal the way passwd
-// does: hidden input, confirmation, up to three attempts.
+// does: hidden input, confirmation, up to three attempts. When stdin is
+// not an interactive terminal (a pipe, or docker exec without -it) the
+// password is read as a single plain line instead; a closed stdin produces
+// a hint about the missing terminal instead of the bare "EOF" error.
 func askMailPassword(kind string) (string, error) {
+	if !stdinTerminal() {
+		return readPlainPassword(kind)
+	}
 	for attempt := 1; attempt <= 3; attempt++ {
 		fmt.Printf("New %s password: ", kind)
 		p1, err := readHiddenLine()
 		if err != nil {
-			return "", err
+			return "", eofHint(err)
 		}
 		p1 = strings.TrimRight(p1, "\r\n")
 		fmt.Printf("Retype new %s password: ", kind)
 		p2, err := readHiddenLine()
 		if err != nil {
-			return "", err
+			return "", eofHint(err)
 		}
 		p2 = strings.TrimRight(p2, "\r\n")
 		if p1 != p2 {
@@ -530,4 +539,33 @@ func askMailPassword(kind string) (string, error) {
 		return p1, nil
 	}
 	return "", errors.New("password entry failed")
+}
+
+// eofHint turns a bare io.EOF from the password prompt into a message
+// that explains what happened and how to run the command interactively.
+func eofHint(err error) error {
+	if errors.Is(err, io.EOF) {
+		return errors.New("no password entered (EOF): stdin is closed or ended; " +
+			"run with a terminal, e.g. docker exec -it <container> om user new --passwd, " +
+			"or pipe the POP3 and SMTP passwords on two lines")
+	}
+	return err
+}
+
+// readPlainPassword reads one password line from non-terminal stdin: echo
+// cannot be disabled there, so the input stays visible and no retype
+// confirmation is asked. Order is preserved: POP3 first, then SMTP.
+// Works with "docker exec -i" (type one password per prompt) and with
+// piped input (printf 'pop3pass\nsmtppass\n' | om user new ...).
+func readPlainPassword(kind string) (string, error) {
+	fmt.Printf("New %s password (stdin is not a terminal, input is visible): ", kind)
+	line, err := apInput.ReadString('\n')
+	p := strings.TrimRight(line, "\r\n")
+	if err != nil && p == "" {
+		return "", eofHint(err)
+	}
+	if len(p) < omPassMinLen {
+		return "", fmt.Errorf("password is too short: it must be at least %d characters", omPassMinLen)
+	}
+	return p, nil
 }

@@ -293,6 +293,23 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
 		}
 		return ""
 	}
+	// New-message notification UI: the toggle sits in the sidebar above
+	// the logout button, the polling script and its per-user data travel
+	// with every logged-in page. Labels are localized server-side; the
+	// script itself is the hash-authorized notifyScriptBody constant.
+	notifyToggle := ""
+	notifyData := ""
+	if sess != nil {
+		notifyToggle = `<button type="button" id="om-notify-toggle" class="om-notify-toggle">` +
+			html.EscapeString(ctx.t("Disable notifications")) + `</button>`
+		notifyData = `<div id="om-webmail" hidden data-addr="` + addr +
+			`" data-on-label="` + html.EscapeString(ctx.t("Enable notifications")) +
+			`" data-off-label="` + html.EscapeString(ctx.t("Disable notifications")) +
+			`" data-from-label="` + html.EscapeString(ctx.t("From")) + `:"` +
+			` data-to-label="` + html.EscapeString(ctx.t("To")) + `:"` +
+			` data-close-label="` + html.EscapeString(ctx.t("Close")) + `"></div>` +
+			`<script>` + notifyScriptBody + `</script>`
+	}
 	return `<!doctype html>
 <html lang="` + ctx.lang + `"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -312,6 +329,7 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
   </nav>
   <div class="acc">
     <div class="who">` + user + `<br><span>` + addr + `</span></div>
+    ` + notifyToggle + `
     <form method="post" action="/web/logout">
       <input type="hidden" name="csrf" value="` + csrf + `">
       <button type="submit">` + html.EscapeString(ctx.t("Log out")) + `</button>
@@ -319,7 +337,7 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
   </div>
 </aside>
 <main class="main">` + body + `</main>
-</div></body></html>`
+</div>` + notifyData + `</body></html>`
 }
 
 func (s *Server) inboxPage(ctx *reqCtx, sess *Session) string {
@@ -692,6 +710,8 @@ func (s *Server) webGet(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pat
 		s.sendHTML(w, r, 200, s.composePage(ctx, sess, r.URL.Query().Get("ok"), ""), nil)
 	case "/web/spam":
 		s.sendHTML(w, r, 200, s.spamPage(ctx, sess, r.URL.Query().Get("ok") != ""), nil)
+	case "/web/poll":
+		s.pollHandler(ctx, w, r, sess)
 	default:
 		s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Not found."))+`</div>`), nil)
 	}
@@ -1057,9 +1077,11 @@ func (s *Server) spamPage(ctx *reqCtx, sess *Session, msgs bool) string {
 		return s.pageShell(ctx, sess, "spam", body)
 	}
 
-	// Messages view: mailbox messages recognized as spam.
-	header := `<div class="top"><h1>` + html.EscapeString(ctx.t("Spam")) + `</h1>
-<span class="muted">` + html.EscapeString(ctx.t("Recognized as spam")) + `</span></div>`
+	// Messages view: mailbox messages recognized as spam, nothing else.
+	// The spam list itself stays one click away on /web/spam.
+	header := `<div class="top"><div><h1>` + html.EscapeString(ctx.t("Spam")) + `</h1>
+<span class="muted">` + html.EscapeString(ctx.t("Recognized as spam")) + `</span></div>
+<a class="btn ghost small" href="/web/spam">` + html.EscapeString(ctx.t("Spam list")) + `</a></div>`
 	items, err := s.inboxItems(sess.User, sess.POP3, 300)
 	if err != nil {
 		header += `<div class="err">` + html.EscapeString(ctx.tf("Could not open mailbox: {err}", map[string]string{"err": err.Error()})) + `</div>`
@@ -1081,14 +1103,7 @@ func (s *Server) spamPage(ctx *reqCtx, sess *Session, msgs bool) string {
 				html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
 		}
 	}
-	blocked := ""
-	if st := s.controlStat(10 * time.Second); st != nil {
-		if v := fmt.Sprint(st["Spam-Blocked"]); v != "" && v != "<nil>" {
-			blocked = `<div class="card"><p class="muted">` + html.EscapeString(ctx.tf("Messages blocked by the server as spam: {n}", map[string]string{"n": v})) + `</p></div>`
-		}
-	}
 	body = header + `
-<div class="list">` + rows.String() + `</div>` + blocked + `
-<div style="margin-top:16px"><a class="btn ghost small" href="/web/spam">&larr; ` + html.EscapeString(ctx.t("Spam list")) + `</a></div>` + listBlock
+<div class="list">` + rows.String() + `</div>`
 	return s.pageShell(ctx, sess, "spam", body)
 }

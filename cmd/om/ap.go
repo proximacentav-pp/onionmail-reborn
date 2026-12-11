@@ -504,6 +504,22 @@ func stdoutIsTerminal() bool {
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
+// stdinTerminal reports whether os.Stdin is an interactive terminal the
+// stty echo toggle works on. A probe with "stty" is used instead of
+// os.Stdin.Stat(): /dev/null (what docker exec without -i attaches to
+// stdin) also reports ModeCharDevice and would pass the stat check.
+func stdinTerminal() bool {
+	stty := exec.Command("stty", "-echo")
+	stty.Stdin = os.Stdin
+	if stty.Run() != nil {
+		return false
+	}
+	restore := exec.Command("stty", "echo")
+	restore.Stdin = os.Stdin
+	_ = restore.Run()
+	return true
+}
+
 func apUptime() int {
 	btime := int64(0)
 	if b, err := os.ReadFile("/proc/stat"); err == nil {

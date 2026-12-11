@@ -135,7 +135,10 @@ registration impossible without a valid code.
 directly from the command line. Without `--passwd` the server generates both
 passwords; with `--passwd` you type the POP3 and the SMTP password
 interactively (hidden input, confirmation, three attempts, POP3 first, then
-SMTP). `--exit-name` sets the exit username (the part before
+SMTP). When stdin is not a terminal (a pipe, or the closed stdin of
+`docker exec` without `-i`) two plain lines are read instead, POP3 first,
+then SMTP; if no input arrives at all the command prints a hint about
+`docker exec -it` instead of failing with `EOF`. `--exit-name` sets the exit username (the part before
 `@<exit-domain>`): the best exit server is picked (`bestexit`), an alias is
 created when the exit name differs from the mailbox name, and a VMAT address
 (`vmatreg exit@<domain>`) is registered for clearnet mail. Without
@@ -319,8 +322,11 @@ vouchers» запрещает регистрацию без действующе
 `om user new --name ИМЯ [--exit-name EXIT] [--passwd]` создаёт почтовый
 ящик прямо из командной строки. Без `--passwd` оба пароля генерирует
 сервер; с `--passwd` пароли POP3 и SMTP вводятся интерактивно (скрытый
-ввод, подтверждение, до трёх попыток; сначала POP3, затем SMTP).
-`--exit-name` задаёт exit-логин (то, что идёт до
+ввод, подтверждение, до трёх попыток; сначала POP3, затем SMTP). Если stdin —
+не терминал (пайп или закрытый stdin у `docker exec` без `-i`), вместо
+скрытого ввода читаются две обычные строки: сначала POP3, затем SMTP; если
+ввода нет вообще, команда печатает подсказку про `docker exec -it` вместо
+голого «EOF». `--exit-name` задаёт exit-логин (то, что идёт до
 `@<домен-exit-сервера>`): выбирается лучший exit-сервер (`bestexit`), при
 отличии exit-имени от имени ящика создаётся алиас, и регистрируется
 VMAT-адрес (`vmatreg exit@<домен>`) для клирнет-почты. Без `--exit-name`
@@ -506,7 +512,11 @@ ermöglicht die Registrierung nur mit gültigem Code.
 direkt auf der Kommandozeile an. Ohne `--passwd` erzeugt der Server beide
 Passwörter; mit `--passwd` werden das POP3- und das SMTP-Passwort
 interaktiv eingegeben (verdeckte Eingabe, Bestätigung, drei Versuche,
-zuerst POP3, dann SMTP). `--exit-name` setzt den Exit-Benutzernamen (der
+zuerst POP3, dann SMTP). Ist stdin kein Terminal (Pipe oder das geschlossene
+stdin von `docker exec` ohne `-i`), werden stattdessen zwei normale Zeilen
+eingelesen, zuerst POP3, dann SMTP; fehlt die Eingabe ganz, gibt der Befehl
+einen Hinweis zu `docker exec -it` aus, statt mit „EOF“ abzubrechen.
+`--exit-name` setzt den Exit-Benutzernamen (der
 Teil vor `@<Exit-Domain>`): der beste Exit-Server wird gewählt
 (`bestexit`), bei abweichendem Exit-Namen wird ein Alias angelegt und eine
 VMAT-Adresse (`vmatreg exit@<domain>`) für Clearnet-Post registriert. Ohne
@@ -697,7 +707,11 @@ vouchers » rend l'inscription impossible sans code valide.
 lettres directement en ligne de commande. Sans `--passwd`, le serveur
 génère les deux mots de passe ; avec `--passwd`, les mots de passe POP3 et
 SMTP sont saisis interactivement (saisie masquée, confirmation, trois
-essais, POP3 d'abord, puis SMTP). `--exit-name` définit l'identifiant exit
+essais, POP3 d'abord, puis SMTP). Si stdin n'est pas un terminal (un tube,
+ou le stdin fermé de `docker exec` sans `-i`), deux lignes ordinaires sont
+lues à la place, POP3 d'abord, puis SMTP ; sans aucune entrée, la commande
+affiche une indication sur `docker exec -it` au lieu d'échouer avec « EOF ».
+`--exit-name` définit l'identifiant exit
 (la partie avant `@<domaine-exit>`) : le meilleur serveur exit est choisi
 (`bestexit`), un alias est créé si l'identifiant exit diffère du nom de la
 boîte, et une adresse VMAT (`vmatreg exit@<domaine>`) est enregistrée pour
@@ -887,7 +901,11 @@ impide el registro sin un código válido.
 directamente desde la línea de órdenes. Sin `--passwd`, el servidor genera
 ambas contraseñas; con `--passwd`, las contraseñas POP3 y SMTP se
 introducen de forma interactiva (entrada oculta, confirmación, tres
-intentos, primero POP3 y luego SMTP). `--exit-name` define el usuario de
+intentos, primero POP3 y luego SMTP). Si stdin no es un terminal (una tubería
+o el stdin cerrado de `docker exec` sin `-i`), se leen dos líneas normales en
+su lugar, primero POP3 y luego SMTP; si no llega ninguna entrada, la orden
+muestra una pista sobre `docker exec -it` en vez de fallar con «EOF».
+`--exit-name` define el usuario de
 exit (la parte anterior a `@<dominio-exit>`): se elige el mejor servidor
 exit (`bestexit`), se crea un alias si el usuario de exit difiere del
 nombre del buzón y se registra una dirección VMAT

@@ -107,7 +107,79 @@ textarea{min-height:260px;resize:vertical}
 .md pre code{background:none;padding:0}
 .md hr{border:0;border-top:1px solid #e4eaf0;margin:16px 0}
 .md a{color:#004488}
+.om-notify-toggle{margin-bottom:8px}
+.om-notify{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:60;background:#fff;border:1px solid #d5dde6;border-radius:12px;box-shadow:0 10px 30px rgba(16,42,67,.18);padding:12px 16px;max-width:min(680px,calc(100vw - 24px))}
+.om-notify-bar{display:flex;justify-content:flex-end;margin:0 0 2px}
+.om-notify-x{width:28px;height:28px;padding:0!important;border:1px solid #c9d5e2!important;border-radius:8px!important;background:#fff!important;color:#2a3948!important;font:600 15px/1 system-ui!important;cursor:pointer}
+.om-notify-x:hover{background:#f4f8fc!important}
+.om-notify .om-notify-meta{color:#5b6b7c;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.om-notify h2{margin:6px 0;font-size:16px;color:#16232f;overflow-wrap:anywhere}
+.om-notify .om-notify-body{white-space:pre-wrap;word-break:break-word;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0;color:#1f2d3a;max-height:130px;overflow:auto}
 `
+
+// notifyScriptBody is the webmail new-message polling script included in
+// every logged-in pageShell page. It is kept as one deterministic string
+// because inline scripts are only allowed through the scriptCSP() hash
+// mechanism (see AGENT.md). All per-user values (address, labels) come
+// from data-* attributes of the #om-webmail element, never from string
+// concatenation, and every dynamic value is inserted with textContent so
+// a hostile message cannot inject markup.
+const notifyScriptBody = `(function(){
+var root=document.getElementById('om-webmail');if(!root)return;
+var addr=root.getAttribute('data-addr')||'';
+var onLabel=root.getAttribute('data-on-label')||'';
+var offLabel=root.getAttribute('data-off-label')||'';
+var fromLabel=root.getAttribute('data-from-label')||'';
+var toLabel=root.getAttribute('data-to-label')||'';
+var closeLabel=root.getAttribute('data-close-label')||'';
+var btn=document.getElementById('om-notify-toggle');
+var KEY='om-notify',INTERVAL=20000,last=null,timer=null,stopped=true;
+function enabled(){try{return window.localStorage.getItem(KEY)!=='off';}catch(e){return true;}}
+function setBtn(){if(btn)btn.textContent=enabled()?offLabel:onLabel;}
+function closeBox(n){var el=document.getElementById('om-notify');if(el&&el.parentNode)el.parentNode.removeChild(el);if(typeof n==='number')last=n;}
+function show(d){
+closeBox();
+var box=document.createElement('div');box.id='om-notify';
+var bar=document.createElement('div');bar.className='om-notify-bar';
+var x=document.createElement('button');x.type='button';x.className='om-notify-x';x.textContent='\u00d7';x.setAttribute('aria-label',closeLabel);
+x.addEventListener('click',function(){closeBox(d.n);});
+bar.appendChild(x);box.appendChild(bar);
+var m1=document.createElement('div');m1.className='om-notify-meta';m1.textContent=fromLabel+' '+(d.from||'');box.appendChild(m1);
+var m2=document.createElement('div');m2.className='om-notify-meta';m2.textContent=toLabel+' '+addr;box.appendChild(m2);
+var h=document.createElement('h2');h.textContent=d.subject||'';box.appendChild(h);
+var pre=document.createElement('pre');pre.className='om-notify-body';pre.textContent=d.body||'';box.appendChild(pre);
+document.body.appendChild(box);
+}
+function preview(n){
+fetch('/web/poll?preview='+encodeURIComponent(n),{credentials:'same-origin'})
+.then(function(r){return r.ok?r.json():null;})
+.then(function(d){if(d&&d.n)show(d);}).catch(function(){});
+}
+function poll(){
+return fetch('/web/poll',{credentials:'same-origin'})
+.then(function(r){return r.ok?r.json():null;})
+.then(function(d){
+if(!d)return;
+var c=parseInt(d.count,10)||0;
+if(last===null){last=c;return;}
+if(c>last){last=c;preview(c);}
+}).catch(function(){});
+}
+function loop(){
+timer=null;if(stopped)return;
+poll().then(function(){if(!stopped&&!timer)timer=setTimeout(loop,INTERVAL);});
+}
+function start(){if(!stopped)return;stopped=false;loop();}
+function stop(){stopped=true;if(timer){clearTimeout(timer);timer=null;}closeBox();}
+if(btn)btn.addEventListener('click',function(){
+var now=enabled()?'off':'on';
+try{window.localStorage.setItem(KEY,now);}catch(e){}
+setBtn();
+if(now==='on'){start();}else{stop();}
+});
+setBtn();
+if(enabled())start();
+})();`
 
 const THEME = `
 html,body{background:#eef2f6!important;color:#1b2733!important;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif!important}
@@ -292,49 +364,49 @@ const C_IN = "#004488"
 const C_OUT = "#e08a3c"
 
 var darkMap = map[string]string{
-	"#eef2f6": "#1a1025",
-	"#ffffff": "#241631",
-	"#fff":    "#241631",
-	"#f7fafd": "#2b1a3d",
-	"#fbfdff": "#2b1a3d",
-	"#f4f8fc": "#322046",
-	"#eef4fb": "#2f1d42",
-	"#e3edf9": "#3b2459",
-	"#cfe2f7": "#5b3a80",
-	"#e7edf3": "#3a2850",
-	"#e4eaf0": "#3a2850",
-	"#edf1f5": "#332145",
-	"#dfe5eb": "#3a2850",
-	"#d5dde6": "#4a3563",
-	"#cfd8e2": "#4a3563",
-	"#c9d5e2": "#4a3563",
-	"#bcd3ea": "#6d4a99",
-	"#7ba7cf": "#9d7ad1",
-	"#16232f": "#f4ecff",
-	"#1b2733": "#f4ecff",
-	"#1f2d3a": "#f4ecff",
-	"#0d2233": "#f4ecff",
-	"#233241": "#e6daf5",
-	"#2a3948": "#e6daf5",
-	"#31414f": "#e6daf5",
-	"#425466": "#d9cbea",
-	"#5b6b7c": "#c3b3d9",
-	"#5f7182": "#c3b3d9",
-	"#748394": "#a99bc0",
-	"#7b8a9b": "#a99bc0",
-	"#8695a6": "#a99bc0",
-	"#004488": "#b794ff",
-	"#0058ad": "#d0b5ff",
-	"#00366b": "#7c3aed",
-	"#eaf6ee": "#1e3b2d",
-	"#b7dfc3": "#2f6b4a",
-	"#b9dfc5": "#2f6b4a",
-	"#1f6b3a": "#8ee0ad",
-	"#23633a": "#8ee0ad",
-	"#fdecef": "#3d1c2b",
-	"#f2b9c4": "#7a3b50",
-	"#8c2334": "#ff9fb4",
-	"#fff4e5": "#3d2c16",
-	"#8a5a12": "#ffc46b",
-	"#e08a3c": "#d99a5c",
+        "#eef2f6": "#1a1025",
+        "#ffffff": "#241631",
+        "#fff":    "#241631",
+        "#f7fafd": "#2b1a3d",
+        "#fbfdff": "#2b1a3d",
+        "#f4f8fc": "#322046",
+        "#eef4fb": "#2f1d42",
+        "#e3edf9": "#3b2459",
+        "#cfe2f7": "#5b3a80",
+        "#e7edf3": "#3a2850",
+        "#e4eaf0": "#3a2850",
+        "#edf1f5": "#332145",
+        "#dfe5eb": "#3a2850",
+        "#d5dde6": "#4a3563",
+        "#cfd8e2": "#4a3563",
+        "#c9d5e2": "#4a3563",
+        "#bcd3ea": "#6d4a99",
+        "#7ba7cf": "#9d7ad1",
+        "#16232f": "#f4ecff",
+        "#1b2733": "#f4ecff",
+        "#1f2d3a": "#f4ecff",
+        "#0d2233": "#f4ecff",
+        "#233241": "#e6daf5",
+        "#2a3948": "#e6daf5",
+        "#31414f": "#e6daf5",
+        "#425466": "#d9cbea",
+        "#5b6b7c": "#c3b3d9",
+        "#5f7182": "#c3b3d9",
+        "#748394": "#a99bc0",
+        "#7b8a9b": "#a99bc0",
+        "#8695a6": "#a99bc0",
+        "#004488": "#b794ff",
+        "#0058ad": "#d0b5ff",
+        "#00366b": "#7c3aed",
+        "#eaf6ee": "#1e3b2d",
+        "#b7dfc3": "#2f6b4a",
+        "#b9dfc5": "#2f6b4a",
+        "#1f6b3a": "#8ee0ad",
+        "#23633a": "#8ee0ad",
+        "#fdecef": "#3d1c2b",
+        "#f2b9c4": "#7a3b50",
+        "#8c2334": "#ff9fb4",
+        "#fff4e5": "#3d2c16",
+        "#8a5a12": "#ffc46b",
+        "#e08a3c": "#d99a5c",
 }

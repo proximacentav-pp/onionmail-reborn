@@ -1342,7 +1342,12 @@
       "Removed from the spam list.": "Aus der Spamliste entfernt.",
       "Invalid address.": "Ungültige Adresse.",
       "Control error: {err}": "Kontrollfehler: {err}",
-      "Spam check for {addr}: {r}": "Spam-Prüfung für {addr}: {r}"
+      "Spam check for {addr}: {r}": "Spam-Prüfung für {addr}: {r}",
+      "Disable notifications": "Benachrichtigungen deaktivieren",
+      "Enable notifications": "Benachrichtigungen aktivieren",
+      "Close": "Schließen",
+      "Spam list": "Spam-Liste",
+      "Recognized as spam": "Als Spam erkannt"
     },
     "fr": {
       "Inbox": "Réception",
@@ -1496,7 +1501,12 @@
       "Removed from the spam list.": "Retiré de la liste de spam.",
       "Invalid address.": "Adresse non valide.",
       "Control error: {err}": "Erreur de contrôle : {err}",
-      "Spam check for {addr}: {r}": "Vérification de spam pour {addr} : {r}"
+      "Spam check for {addr}: {r}": "Vérification de spam pour {addr} : {r}",
+      "Disable notifications": "Désactiver les notifications",
+      "Enable notifications": "Activer les notifications",
+      "Close": "Fermer",
+      "Spam list": "Liste de spam",
+      "Recognized as spam": "Reconnu comme spam"
     },
     "ru": {
       "Inbox": "Входящие",
@@ -1683,7 +1693,12 @@
       "Removed from the spam list.": "Удалено из спам-листа.",
       "Invalid address.": "Неверный адрес.",
       "Control error: {err}": "Ошибка управления: {err}",
-      "Spam check for {addr}: {r}": "Проверка спама для {addr}: {r}"
+      "Spam check for {addr}: {r}": "Проверка спама для {addr}: {r}",
+      "Disable notifications": "Выключить уведомления",
+      "Enable notifications": "Включить уведомления",
+      "Close": "Закрыть",
+      "Spam list": "Спам-лист",
+      "Recognized as spam": "Определено как спам"
     },
     "es": {
       "Inbox": "Entrada",
@@ -1837,7 +1852,12 @@
       "Removed from the spam list.": "Eliminado de la lista de spam.",
       "Invalid address.": "Dirección no válida.",
       "Control error: {err}": "Error de control: {err}",
-      "Spam check for {addr}: {r}": "Comprobación de spam para {addr}: {r}"
+      "Spam check for {addr}: {r}": "Comprobación de spam para {addr}: {r}",
+      "Disable notifications": "Desactivar notificaciones",
+      "Enable notifications": "Activar notificaciones",
+      "Close": "Cerrar",
+      "Spam list": "Lista de spam",
+      "Recognized as spam": "Reconocido como spam"
     }
   },
   "vendor": {

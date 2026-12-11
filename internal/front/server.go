@@ -570,7 +570,7 @@ func (s *Server) sendBytes(w http.ResponseWriter, r *http.Request, code int, dat
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "+scriptCSPValue+"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "+scriptCSPValue+"; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	for _, kv := range extra {
 		w.Header().Add(kv[0], kv[1])
@@ -1290,6 +1290,10 @@ func scriptCSP() string {
 		sum := sha256.Sum256([]byte(cloudSwapBody(suffix)))
 		parts = append(parts, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
 	}
+	// The webmail new-message notification script (notifyScriptBody) is
+	// emitted by pageShell and allowed through the same hash mechanism.
+	sum := sha256.Sum256([]byte(notifyScriptBody))
+	parts = append(parts, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
 	return "script-src " + strings.Join(parts, " ")
 }
 

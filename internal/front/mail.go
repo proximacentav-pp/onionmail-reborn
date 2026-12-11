@@ -210,6 +210,68 @@ func pop3Stats(login, password string) (int, int, error) {
 	return p.stat()
 }
 
+// previewBodyLines returns up to n first lines of a message body for the
+// new-message notification: leading blank lines are skipped, trailing
+// whitespace is trimmed per line and the whole preview is capped so one
+// very long line cannot blow up the UI.
+func previewBodyLines(body string, n int) string {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = strings.ReplaceAll(body, "\r", "\n")
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		if len(out) == n {
+			break
+		}
+		l = strings.TrimRight(l, " \t")
+		if l == "" && len(out) == 0 {
+			continue
+		}
+		out = append(out, l)
+	}
+	preview := strings.Join(out, "\n")
+	const maxPreview = 600
+	if r := []rune(preview); len(r) > maxPreview {
+		preview = string(r[:maxPreview]) + "..."
+	}
+	return preview
+}
+
+// pollHandler answers the webmail new-message poll. GET /web/poll returns
+// the current POP3 message count ({"count":N}); GET /web/poll?preview=N
+// returns a compact preview of message N ({"n","from","subject","body"}),
+// body being the first four body lines. Errors are JSON objects with a
+// non-200 status; the client silently ignores them and retries later.
+func (s *Server) pollHandler(ctx *reqCtx, w http.ResponseWriter, r *http.Request, sess *Session) {
+	if pv := strings.TrimSpace(r.URL.Query().Get("preview")); pv != "" {
+		n, _ := strconv.Atoi(pv)
+		if n <= 0 {
+			s.sendBytes(w, r, 400, []byte(`{"error":"bad message number"}`), "application/json", nil)
+			return
+		}
+		m, err := s.fetchMessage(sess.User, sess.POP3, n, "", "")
+		if err != nil {
+			s.logf("notify preview: user=%q n=%d: %v", sess.User, n, err)
+			s.sendBytes(w, r, 502, []byte(`{"error":"could not read message"}`), "application/json", nil)
+			return
+		}
+		b, _ := json.Marshal(map[string]any{
+			"n":       n,
+			"from":    m["from"],
+			"subject": m["subject"],
+			"body":    previewBodyLines(fmt.Sprint(m["body"]), 4),
+		})
+		s.sendBytes(w, r, 200, b, "application/json", nil)
+		return
+	}
+	count, _, err := pop3Stats(sess.User, sess.POP3)
+	if err != nil {
+		s.sendBytes(w, r, 502, []byte(`{"error":"mailbox unavailable"}`), "application/json", nil)
+		return
+	}
+	b, _ := json.Marshal(map[string]any{"count": count})
+	s.sendBytes(w, r, 200, b, "application/json", nil)
+}
+
 func pop3Exists(login string) bool {
 	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", pop3Port), 5*time.Second)
 	if err != nil {
