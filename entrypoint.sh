@@ -22,6 +22,7 @@ TOR_PORT="${TOR_PORT:-9050}"
 ONION_ADDRESS="${ONION_ADDRESS:-}"
 CAPTCHA_DISABLE="${CAPTCHA_DISABLE:-no}"
 DEFAULT_THEME="${DEFAULT_THEME:-light}"
+ABOUT_CREDIT="${ABOUT_CREDIT:-yes}"
 WWWROOT="/var/lib/onionmail/wwwroot"
 TOR_LOG_TGT="/var/log/onionmail/tor.log"
 IS_ROOT=0; [ "$(id -u)" = 0 ] && IS_ROOT=1
@@ -144,7 +145,7 @@ mkdir -p /var/log/onionmail 2>/dev/null || true
 if [ -f /etc/onionmail/om.json ] && [ -x /usr/local/bin/om ]; then
   while IFS= read -r -d '' key && IFS= read -r -d '' val; do
     case "$key" in
-      NICK|CONTROL_ENABLED|CONTROL_PORT|CONTROL_UPSTREAM_IP|CONTROL_SSH_ENABLED|CONTROL_SSH_PORT|CONTROL_SSH_USER|CONTROL_SSH_MODE|DISPLAY_NAME|ONION|LOCALE|TOR_MODE|TOR_IP|TOR_PORT|USE_HOST_TOR|CAPTCHA_DISABLE|DEFAULT_THEME|WEB_BIND|SYSOP_SMTP_PASSWORD|SYSOP_POP3_PASSWORD|IMAP_ENABLED|IMAP_PORT|IMAP_PASSWORD_MODE)
+      NICK|CONTROL_ENABLED|CONTROL_PORT|CONTROL_UPSTREAM_IP|CONTROL_SSH_ENABLED|CONTROL_SSH_PORT|CONTROL_SSH_USER|CONTROL_SSH_MODE|DISPLAY_NAME|ONION|LOCALE|TOR_MODE|TOR_IP|TOR_PORT|USE_HOST_TOR|CAPTCHA_DISABLE|DEFAULT_THEME|ABOUT_CREDIT|WEB_BIND|SYSOP_SMTP_PASSWORD|SYSOP_POP3_PASSWORD|IMAP_ENABLED|IMAP_PORT|IMAP_PASSWORD_MODE)
         # Skip empty values so they never wipe the defaults set above.
         if [ -n "$val" ]; then printf -v "$key" '%s' "$val"; fi
         ;;
@@ -187,6 +188,10 @@ esac
 case "${DEFAULT_THEME:-}" in
   ""|light|dark) ;;
   *) log "WARNING: invalid DEFAULT_THEME '${DEFAULT_THEME}', using 'light'"; DEFAULT_THEME=light ;;
+esac
+case "${ABOUT_CREDIT:-}" in
+  ""|yes|no) ;;
+  *) log "WARNING: invalid ABOUT_CREDIT '${ABOUT_CREDIT}', using 'yes'"; ABOUT_CREDIT=yes ;;
 esac
 if [ -n "${WEB_BIND:-}" ] && ! printf '%s' "$WEB_BIND" | grep -Eq '^[0-9.]+$'; then
   log "WARNING: invalid WEB_BIND '${WEB_BIND}', using 127.0.0.1"
@@ -524,11 +529,26 @@ done
 unset OM_DISPLAY_NAME
 
 # The upstream Logon page is the sysop/admin panel. It authenticates with the
-# POP3 password, not the SMTP password; label it to avoid confusion.
+# POP3 password, not the SMTP password; note it above the form without
+# cluttering the password field label.
 if [ -f "${WWWROOT}/logon.html" ]; then
-  sed -i 's|<tr><td>Password:</td>|<tr><td>Password (POP3, not SMTP):</td>|' "${WWWROOT}/logon.html"
+  sed -i 's|<tr><td>Password (POP3, not SMTP):</td>|<tr><td>Password:</td>|' "${WWWROOT}/logon.html"
   if ! grep -q 'Admin panel password is the POP3 password' "${WWWROOT}/logon.html"; then
     sed -i 's|<p>Logon to |<div class="minfo">Admin panel password is the POP3 password, not the SMTP password.</div>\n<p>Logon to |' "${WWWROOT}/logon.html"
+  fi
+fi
+
+# Credit onionmail-reborn on the upstream About page, right after the
+# mes3hacklab logo. ABOUT_CREDIT=yes (default) adds the block inside
+# OMRB-START/OMRB-END markers; ABOUT_CREDIT=no removes it again, so the
+# setting stays reversible on persistent wwwroot volumes.
+if [ -f "${WWWROOT}/about.html" ]; then
+  if [ "${ABOUT_CREDIT:-yes}" = "yes" ]; then
+    if ! grep -q 'OMRB-START' "${WWWROOT}/about.html"; then
+      perl -0pi -e 's{(<a href="http://mes3hacklab\.org" target="_blank"><img src="/img/M3HL\.gif" alt="mes3hacklab" align="middle"></a><br>)}{$1\n<!--OMRB-START-->\n<h2>\n    <a href="https://github.com/proximacentav-pp/onionmail-reborn" target="_blank">onionmail-reborn</a>\n    <br>\n    Server using onionmail-reborn\n</h2>\n<!--OMRB-END-->}' "${WWWROOT}/about.html"
+    fi
+  else
+    perl -0pi -e 's{\n?<!--OMRB-START-->.*?<!--OMRB-END-->\n?}{}s' "${WWWROOT}/about.html" 2>/dev/null || true
   fi
 fi
 

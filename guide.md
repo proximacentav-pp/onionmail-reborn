@@ -72,7 +72,7 @@ panel) apply within seconds.
    exit-login settings.
 6. **Tor** — mode (external/internal/off), addresses, bridges, status, log,
    restart. Saving this section (re)starts Tor automatically.
-7. **Design** — default theme, big/small logos.
+7. **Design** — default theme, showing onionmail-reborn in the About page (Yes/No, default Yes), big/small logos.
 8. **ControlPort** — see the next section.
 
 ## 5. ControlPort and "encrypted telnet"
@@ -258,7 +258,7 @@ the limit.
    exit-логины.
 6. **Tor** — режим (external/internal/off), адреса, мосты, статус, лог,
    перезапуск. Сохранение этого раздела само (пере)запускает Tor.
-7. **Дизайн** — тема по умолчанию, большой/малый логотипы.
+7. **Дизайн** — тема по умолчанию, показывать onionmail-reborn на странице About (Да/Нет, по умолчанию Да), большой/малый логотипы.
 8. **ControlPort** — см. следующий раздел.
 
 ## 5. Порт Контроля и «шифрованный telnet»
@@ -447,7 +447,7 @@ der Java-Server beim Start liest, greifen nach `om restart`; Front-Einstellungen
    Exit-Logins.
 6. **Tor** — Modus (external/internal/off), Adressen, Bridges, Status, Log,
    Neustart. Das Speichern dieses Abschnitts startet Tor automatisch neu.
-7. **Design** — Standard-Theme, großes/kleines Logo.
+7. **Design** — Standard-Theme, onionmail-reborn auf der About-Seite anzeigen (Ja/Nein, Standard Ja), großes/kleines Logo.
 8. **ControlPort** — siehe nächster Abschnitt.
 
 ## 5. ControlPort und „verschlüsseltes Telnet“
@@ -639,7 +639,7 @@ en quelques secondes.
 6. **Tor** — mode (external/internal/off), adresses, bridges, état, journal,
    redémarrage. L'enregistrement de cette section (re)démarre Tor
    automatiquement.
-7. **Design** — thème par défaut, logos grand/petit.
+7. **Design** — thème par défaut, afficher onionmail-reborn sur la page À propos (Oui/Non, Oui par défaut), logos grand/petit.
 8. **ControlPort** — voir la section suivante.
 
 ## 5. ControlPort et « telnet chiffré »
@@ -834,7 +834,7 @@ front (tema, captcha, panel) se aplican en segundos.
 6. **Tor** — modo (external/internal/off), direcciones, bridges, estado,
    registro, reinicio. Al guardar esta sección se (re)inicia Tor
    automáticamente.
-7. **Design** — tema por defecto, logotipos grande/pequeño.
+7. **Design** — tema por defecto, mostrar onionmail-reborn en la página About (Sí/No, por defecto Sí), logotipos grande/pequeño.
 8. **ControlPort** — ver la sección siguiente.
 
 ## 5. ControlPort y «telnet cifrado»

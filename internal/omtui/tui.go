@@ -480,6 +480,7 @@ func (u *UI) items() []item {
 	case 6:
 		return []item{
 			{"Default theme", "choice", "default_theme"},
+			{"Show onionmail-reborn in About", "bool", "about_credit"},
 			{"Big logo", "logo", "big_logo_status"},
 			{"Install big logo", "action", "add_big_logo"},
 			{"Small logo", "logo", "small_logo_status"},
@@ -694,6 +695,8 @@ func (u *UI) valueFor(it item) string {
 			return u.t("Light")
 		}
 		return u.t("Dark")
+	case "about_credit":
+		return u.onOff(omcore.Bool(omcore.Obj(st, "design"), "about_credit", true))
 	case "tor_bridges":
 		return u.onOff(omcore.Bool(omcore.Obj(st, "tor"), "bridges", false))
 	case "tor_bridge_lines":
@@ -992,6 +995,7 @@ func (u *UI) envFields() []envField {
 		{key: "WEB_BIND", label: "Web interface address (WEB_BIND)", value: webBind},
 		{key: "CAPTCHA_DISABLE", label: "Disable CAPTCHA (CAPTCHA_DISABLE)", value: omcore.CaptchaDisableValue(st), choice: []string{"no", "yes"}},
 		{key: "DEFAULT_THEME", label: "Default theme", value: omcore.StrDef(omcore.Obj(st, "design"), "theme", "light"), choice: []string{"light", "dark"}},
+		{key: "ABOUT_CREDIT", label: "onionmail-reborn in About", value: omcore.AboutCreditValue(st), choice: []string{"yes", "no"}},
 		{key: "SYSOP_SMTP_PASSWORD", label: "Sysop SMTP password (optional)", value: omcore.Str(st, "sysop_smtp_password"), secret: true},
 		{key: "SYSOP_POP3_PASSWORD", label: "Sysop POP3 password (optional)", value: omcore.Str(st, "sysop_pop3_password"), secret: true},
 	}
@@ -1451,6 +1455,11 @@ func (u *UI) setValue(it item, val string) {
 func (u *UI) toggleBool(it item) {
 	st := u.st
 	key := it.key
+	if key == "about_credit" {
+		des := omcore.Obj(st, "design")
+		des["about_credit"] = !omcore.Bool(des, "about_credit", true)
+		return
+	}
 	if key == "control_enabled" {
 		ctrl := omcore.Obj(st, "control")
 		ctrl["enabled"] = !omcore.Bool(ctrl, "enabled", true)
@@ -1681,6 +1690,16 @@ func (u *UI) handle(it item) {
 			r := u.choose("Default theme", []string{"Light", "Dark"}, cur)
 			if r >= 0 {
 				omcore.Obj(u.st, "design")["theme"] = modes[r]
+			}
+		case "about_credit":
+			modes := []string{"yes", "no"}
+			cur := 0
+			if !omcore.Bool(omcore.Obj(u.st, "design"), "about_credit", true) {
+				cur = 1
+			}
+			r := u.choose("onionmail-reborn in About", []string{"Yes", "No"}, cur)
+			if r >= 0 {
+				omcore.Obj(u.st, "design")["about_credit"] = modes[r] != "no"
 			}
 		case "imap_password_mode":
 			modes := []string{"pop3", "separate"}

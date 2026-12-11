@@ -1026,7 +1026,7 @@ func DeriveState() State {
 			"exit_enabled":      true,
 			"exit_name":         "",
 		},
-		"design": map[string]any{"theme": "light", "logo": logo, "small_logo": DefaultSmallLogo},
+		"design": map[string]any{"theme": "light", "logo": logo, "small_logo": DefaultSmallLogo, "about_credit": true},
 		"control": map[string]any{
 			"enabled":       true,
 			"port":          controlConfPort(),
@@ -1337,6 +1337,16 @@ func CaptchaDisableValue(st State) string {
 		return "no"
 	}
 	return "yes"
+}
+
+// AboutCreditValue renders the design.about_credit flag (show the
+// onionmail-reborn banner on the About page) as the ABOUT_CREDIT env value
+// consumed by entrypoint.sh. Default is "yes".
+func AboutCreditValue(st State) string {
+	if Bool(Obj(st, "design"), "about_credit", true) {
+		return "yes"
+	}
+	return "no"
 }
 
 func logApplyError(path string, err error) {
@@ -2111,6 +2121,7 @@ func BootEnv() {
 		{"USE_HOST_TOR", useHost},
 		{"CAPTCHA_DISABLE", CaptchaDisableValue(st)},
 		{"DEFAULT_THEME", StrDef(Obj(st, "design"), "theme", "light")},
+		{"ABOUT_CREDIT", AboutCreditValue(st)},
 		{"WEB_BIND", StrDef(st, "web_bind", "127.0.0.1")},
 		{"SYSOP_SMTP_PASSWORD", Str(st, "sysop_smtp_password")},
 		{"SYSOP_POP3_PASSWORD", Str(st, "sysop_pop3_password")},
@@ -2207,6 +2218,10 @@ func SaveEnv(v map[string]string) error {
 	if theme != "dark" {
 		theme = "light"
 	}
+	aboutCredit := trim("ABOUT_CREDIT")
+	if aboutCredit != "no" {
+		aboutCredit = "yes"
+	}
 	sysopSMTP := trim("SYSOP_SMTP_PASSWORD")
 	sysopPOP3 := trim("SYSOP_POP3_PASSWORD")
 	for name, p := range map[string]string{"SYSOP_SMTP_PASSWORD": sysopSMTP, "SYSOP_POP3_PASSWORD": sysopPOP3} {
@@ -2250,6 +2265,7 @@ func SaveEnv(v map[string]string) error {
 		Obj(st, "registration")["captcha"] = !captchaOff
 		st["admin_captcha"] = !captchaOff
 		Obj(st, "design")["theme"] = theme
+		Obj(st, "design")["about_credit"] = aboutCredit != "no"
 		if sysopSMTP != "" {
 			st["sysop_smtp_password"] = sysopSMTP
 		}
@@ -2294,6 +2310,7 @@ func WriteEnvFile() error {
 		"WEB_BIND=" + StrDef(st, "web_bind", "127.0.0.1"),
 		"CAPTCHA_DISABLE=" + captcha,
 		"DEFAULT_THEME=" + StrDef(Obj(st, "design"), "theme", "light"),
+		"ABOUT_CREDIT=" + AboutCreditValue(st),
 	}
 	if p := Str(st, "sysop_smtp_password"); p != "" {
 		lines = append(lines, "SYSOP_SMTP_PASSWORD="+p)

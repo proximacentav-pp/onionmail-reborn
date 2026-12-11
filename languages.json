@@ -1187,6 +1187,34 @@
       "fr": "Port",
       "en": "Port",
       "es": "Puerto"
+    },
+    "Show onionmail-reborn in About": {
+      "en": "Show onionmail-reborn in About",
+      "ru": "Писать onionmail-reborn в about",
+      "de": "onionmail-reborn im About anzeigen",
+      "fr": "Afficher onionmail-reborn dans About",
+      "es": "Mostrar onionmail-reborn en About"
+    },
+    "onionmail-reborn in About": {
+      "en": "onionmail-reborn in About",
+      "ru": "onionmail-reborn в about",
+      "de": "onionmail-reborn im About",
+      "fr": "onionmail-reborn dans About",
+      "es": "onionmail-reborn en About"
+    },
+    "Yes": {
+      "en": "Yes",
+      "ru": "Да",
+      "de": "Ja",
+      "fr": "Oui",
+      "es": "Sí"
+    },
+    "No": {
+      "en": "No",
+      "ru": "Нет",
+      "de": "Nein",
+      "fr": "Non",
+      "es": "No"
     }
   },
   "front": {
