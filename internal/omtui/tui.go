@@ -53,7 +53,7 @@ func Run(st omcore.State, b *olang.Bundle) int {
 	u := &UI{st: st, lang: lang, b: b, msgOK: true,
 		cats: []string{"1. Main", "2. Admin access", "3. Limits", "4. Server friends", "5. Registration", "6. Tor", "7. Design", "8. ControlPort", "9. Backups", "10. IMAP (beta)"}}
 	if !u.setupTerm() {
-		fmt.Fprintln(os.Stderr, "om setup: cannot configure the terminal")
+		termFail("om setup")
 		return 1
 	}
 	defer u.restoreTerm()
@@ -146,6 +146,15 @@ func (u *UI) section() string {
 }
 func (u *UI) t(key string) string      { return u.b.OmText(u.lang, key) }
 func (u *UI) setMsg(s string, ok bool) { u.msg, u.msgOK = s, ok }
+
+// termFail reports that the interactive UI cannot start because stdin is
+// not attached to a terminal. The most common cause is `docker exec`
+// without -t (no TTY is allocated, so stty raw fails). The hint names the
+// exact command the operator should run instead.
+func termFail(prog string) {
+	fmt.Fprintln(os.Stderr, prog+": cannot configure the terminal (stdin is not a TTY)")
+	fmt.Fprintln(os.Stderr, prog+": run it with a terminal attached, e.g.: docker exec -it -u root onionmail "+prog)
+}
 
 func (u *UI) setupTerm() bool {
 	c := exec.Command("stty", "raw", "-echo")
@@ -929,7 +938,7 @@ func RunEnvSetup(st omcore.State, b *olang.Bundle) {
 	}
 	u := &UI{st: st, lang: lang, b: b, msgOK: true}
 	if !u.setupTerm() {
-		fmt.Fprintln(os.Stderr, "om setup: cannot configure the terminal")
+		termFail("om setup")
 		return
 	}
 	defer u.restoreTerm()

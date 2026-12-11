@@ -15,9 +15,12 @@ services:
     network_mode: host
     security_opt:
       - no-new-privileges:true
-    # The entrypoint runs unprivileged and needs no capabilities.
-    cap_drop:
-      - ALL
+    # NOTE: do not add "cap_drop: ALL" here: on hardened kernels (CachyOS,
+    # linux-hardened and similar) execve() of the JRE launcher /usr/bin/java
+    # is denied with EPERM when the process has no capabilities at all, and
+    # the mail server dies at startup with a bare "bad interpreter: Operation
+    # not permitted" error. The entrypoint already runs unprivileged
+    # (USER debian-onionmail), so the default Docker capability set is safe.
     volumes:
       - om-etc:/etc/onionmail
       - om-lib:/var/lib/onionmail

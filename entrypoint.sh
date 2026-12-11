@@ -568,6 +568,17 @@ if [ "$SSH_CTRL_ENABLED" = "1" ]; then
   fi
 fi
 
+# Fail fast with an actionable message when the JRE launcher cannot be
+# executed. Hardened kernels and container runtimes may deny execve() of
+# /usr/bin/java with EPERM (e.g. under "cap_drop: ALL" on CachyOS /
+# linux-hardened); without this check the only symptom is a cryptic
+# "bad interpreter: Operation not permitted" line and a front-only start.
+if ! jre_out="$(/usr/bin/java -version 2>&1 >/dev/null)"; then
+  log "WARNING: /usr/bin/java cannot be executed: ${jre_out}"
+  log "WARNING: the OnionMail server will not start; allow executing the JRE"
+  log "WARNING: (remove 'cap_drop: ALL' or relax the seccomp/apparmor profile)"
+fi
+
 log "starting OnionMail server"
 OM_PID=""
 if [ "$ONION_UNSET" = "1" ]; then

@@ -612,6 +612,12 @@ func (s *Server) inboxItems(user, password string, limit int) ([]map[string]any,
 		}
 		rawBody, _ := io.ReadAll(io.LimitReader(msg.Body, 256*1024))
 		rawBody = decodeTransfer(msg.Header.Get("Content-Transfer-Encoding"), rawBody)
+		snippet := ""
+		if mt, _, err := mime.ParseMediaType(msg.Header.Get("Content-Type")); err == nil && strings.HasPrefix(mt, "text/html") {
+			snippet = textSnippet(htmlToText(string(rawBody)), 160)
+		} else if err != nil || strings.HasPrefix(mt, "text/plain") {
+			snippet = textSnippet(string(rawBody), 160)
+		}
 		pgp := detectPGPText(string(rawBody))
 		if pgp == "" {
 			pgp = detectPGPHeader(msg.Header.Get("Content-Type"))
@@ -622,7 +628,7 @@ func (s *Server) inboxItems(user, password string, limit int) ([]map[string]any,
 			"from":    formatAddr(msg.Header.Get("From")),
 			"subject": headerOr(msg.Header.Get("Subject"), "(no subject)"),
 			"date":    decodeHeader(msg.Header.Get("Date")),
-			"pgp":     pgp,
+			"snippet": snippet,
 		})
 	}
 	return items, nil
@@ -632,6 +638,11 @@ type emailAttachment struct {
 	Name        string
 	ContentType string
 	Data        []byte
+	// Charset is the declared character set of the part (may be empty).
+	Charset string
+	// Size is the decoded payload length in bytes; it is known without
+	// keeping the data in memory when the message list is rendered.
+	Size int64
 }
 
 func safeFilename(name string) string {
@@ -755,7 +766,13 @@ func extractAttachment(raw []byte, idx int) (emailAttachment, error) {
 			if count == idx {
 				data, _ := io.ReadAll(io.LimitReader(body, 50_000_000))
 				data = decodeTransfer(h.Get("Content-Transfer-Encoding"), data)
-				found = emailAttachment{Name: attachmentName(filename, count), ContentType: mt, Data: data}
+				found = emailAttachment{
+					Name:        attachmentName(filename, count),
+					ContentType: mt,
+					Data:        data,
+					Charset:     params["charset"],
+					Size:        int64(len(data)),
+				}
 				ok = true
 				return
 			}
@@ -992,7 +1009,12 @@ func extractBody(msg *mail.Message, emptyText, truncatedText string) (string, []
 		disp := strings.ToLower(h.Get("Content-Disposition"))
 		filename := partFilename(h, params)
 		if isAttachmentPart(mt, disp, filename) {
-			atts = append(atts, emailAttachment{Name: attachmentName(filename, len(atts)), ContentType: mt})
+			atts = append(atts, emailAttachment{
+				Name:        attachmentName(filename, len(atts)),
+				ContentType: mt,
+				Charset:     params["charset"],
+				Size:        countPartBytes(h, body),
+			})
 			return
 		}
 		if strings.HasPrefix(mt, "multipart/") {
@@ -1077,6 +1099,22 @@ func decodeTransfer(enc string, raw []byte) []byte {
 		}
 	}
 	return raw
+}
+
+// countPartBytes measures the decoded length of a MIME part without
+// keeping the payload in memory: the message view only needs it to show
+// the attachment size and to decide whether a preview is possible.
+func countPartBytes(h mail.Header, body io.Reader) int64 {
+	src := io.LimitReader(body, 50_000_000)
+	var r io.Reader = src
+	switch strings.ToLower(strings.TrimSpace(h.Get("Content-Transfer-Encoding"))) {
+	case "base64":
+		r = base64.NewDecoder(base64.StdEncoding, src)
+	case "quoted-printable":
+		r = quotedprintable.NewReader(src)
+	}
+	n, _ := io.Copy(io.Discard, r)
+	return n
 }
 
 func (s *Server) newSession(user, smtpPass, pop3Pass string) string {

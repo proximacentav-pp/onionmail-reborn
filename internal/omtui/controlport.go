@@ -177,7 +177,7 @@ func RunControlTelnet(st omcore.State, b *olang.Bundle, conn net.Conn, label str
 	}
 	u := &UI{st: st, lang: lang, b: b, msgOK: true}
 	if !u.setupTerm() {
-		fmt.Fprintln(os.Stderr, "om controlport: cannot configure the terminal")
+		termFail("om controlport")
 		return 1
 	}
 	defer u.restoreTerm()

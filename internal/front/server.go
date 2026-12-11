@@ -36,7 +36,7 @@ const (
 	ExitDomain  = omcore.ExitDomain
 	SessionTTL  = 3600
 	// MaxBody caps the rendered message body shown in the webmail UI.
-	MaxBody = 200_000
+	MaxBody = 2_000_000
 	// MaxFormBody caps ordinary POST forms accepted by the front.
 	MaxFormBody = 320_000
 	// MaxProxyBody caps bodies proxied verbatim to the upstream server.
@@ -52,12 +52,19 @@ const (
 )
 
 // upstreamTransport builds the HTTP transport used for every proxied
-// request to the loopback upstream server. Keep-alives were previously
-// disabled, which forced a fresh TCP connection (and its teardown) for
-// every proxied page; the pool below reuses connections instead. The
-// upstream is always 127.0.0.1:18001, so pooling is safe.
+// request to the loopback upstream server. Keep-alive pooling was tried
+// here (MaxIdleConns 64, IdleConnTimeout 90s), but the upstream HTTP
+// OnionMail server writes junk bytes (NULs / stray responses) on idle
+// reused connections; Go's net/http then floods the log with
+// "Unsolicited response received on idle HTTP channel starting with
+// \x00..." for every idle pooled channel. DisableKeepAlives gives every
+// proxied request a fresh connection that is closed after the response,
+// so there are no idle channels to pollute. The upstream is always
+// 127.0.0.1:18001, so the cost of a fresh loopback TCP handshake per
+// request is negligible.
 func upstreamTransport() *http.Transport {
 	return &http.Transport{
+		DisableKeepAlives:   true,
 		DisableCompression:  true,
 		MaxIdleConns:        64,
 		MaxIdleConnsPerHost: 16,

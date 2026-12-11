@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -334,10 +336,11 @@ func (s *Server) inboxPage(ctx *reqCtx, sess *Session) string {
 			n := it["n"]
 			fmt.Fprintf(&rows, `<a class="row" href="/web/message?n=%v">
 <div class="from">%s</div>
-<div class="subj">%s%s</div>
+<div class="subj">%s%s%s</div>
 <div class="date">%s</div>
 <div class="size">%s</div></a>`, n, html.EscapeString(fmt.Sprint(it["from"])), html.EscapeString(fmt.Sprint(it["subject"])),
-				pgpBadge(ctx, fmt.Sprint(it["pgp"])), html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
+				pgpBadge(ctx, fmt.Sprint(it["pgp"])), snippetHTML(it["snippet"]),
+				html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
 		}
 	}
 	return s.pageShell(ctx, sess, "inbox", fmt.Sprintf(`<div class="top"><h1>%s</h1>
@@ -374,26 +377,155 @@ func intVal(v any) int {
 	return n
 }
 
-func (s *Server) messagePage(ctx *reqCtx, sess *Session, n int) string {
+// avatarInitial returns the letter shown in the sender avatar.
+func avatarInitial(from string) string {
+	s := strings.TrimSpace(from)
+	if i := strings.IndexAny(s, "<"); i >= 0 && i+1 < len(s) {
+		s = s[i+1:]
+	}
+	s = strings.TrimSpace(s)
+	for _, r := range s {
+		if r >= 32 {
+			return strings.ToUpper(string(r))
+		}
+	}
+	return "?"
+}
+
+// messageBackLink returns the folder URL the message view points back to.
+func (s *Server) messageBackLink(ctx *reqCtx, folder string) string {
+	if folder == "spam" {
+		return "/web/spam?ok=1"
+	}
+	return "/web/inbox"
+}
+
+// attachmentQuery parses the message number and attachment index from the
+// query string of an attachment URL.
+func attachmentQuery(r *http.Request) (int, int) {
+	n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+	idx := 0
+	if v := r.URL.Query().Get("i"); v != "" {
+		idx, _ = strconv.Atoi(v)
+	}
+	return n, idx
+}
+
+// fetchAttachment loads a message and extracts one attachment by index.
+func (s *Server) fetchAttachment(sess *Session, n, idx int) (emailAttachment, error) {
+	raw, err := s.fetchRawMessage(sess.User, sess.POP3, n)
+	if err != nil {
+		return emailAttachment{}, err
+	}
+	return extractAttachment(raw, idx)
+}
+
+// sendInlineImage serves a previewable image attachment inline. SVG is
+// served with a sandbox CSP so an uploaded file cannot execute scripts.
+func (s *Server) sendInlineImage(w http.ResponseWriter, att emailAttachment) {
+	mt := strings.ToLower(strings.TrimSpace(att.ContentType))
+	switch mt {
+	case "image/png", "image/jpeg", "image/svg+xml":
+	default:
+		ext := strings.ToLower(filepath.Ext(att.Name))
+		switch ext {
+		case ".png":
+			mt = "image/png"
+		case ".jpg", ".jpeg":
+			mt = "image/jpeg"
+		case ".svg":
+			mt = "image/svg+xml"
+		default:
+			mt = "application/octet-stream"
+		}
+	}
+	w.Header().Set("Content-Type", mt)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": safeFilename(att.Name)}))
+	w.Header().Set("Content-Length", strconv.Itoa(len(att.Data)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(att.Data)
+}
+
+func (s *Server) messagePage(ctx *reqCtx, sess *Session, n int, folder string) string {
 	m, err := s.fetchMessage(sess.User, sess.POP3, n, ctx.t("(empty message)"), ctx.t("[... truncated ...]"))
 	if err != nil {
 		return s.pageShell(ctx, sess, "inbox", `<div class="err">`+html.EscapeString(ctx.tf("Could not read message: {err}", map[string]string{"err": err.Error()}))+`</div>`)
 	}
-	atts := ""
-	if list, ok := m["attachments"].([]emailAttachment); ok && len(list) > 0 {
-		var b strings.Builder
-		b.WriteString(`<div class="att"><div class="att-title">` + html.EscapeString(ctx.t("Attachments")) + `</div><ul class="attlist">`)
-		for i, a := range list {
-			fmt.Fprintf(&b, `<li><a class="btn ghost small" href="/web/attachment?n=%d&i=%d" download>%s</a></li>`,
-				n, i, html.EscapeString(a.Name))
-		}
-		b.WriteString(`</ul></div>`)
-		atts = b.String()
+	atts, _ := m["attachments"].([]emailAttachment)
+	from := fmt.Sprint(m["from"])
+	subject := fmt.Sprint(m["subject"])
+	body := `<a class="back" href="` + s.messageBackLink(ctx, folder) + `">&larr; ` + html.EscapeString(ctx.t("Back")) + `</a>
+<div class="card msg-card">
+<div class="msg-top"><h1 class="msg-subject">` + html.EscapeString(subject) + pgpBadge(ctx, fmt.Sprint(m["pgp"])) + `</h1>
+<div class="msg-actions"><a class="btn ghost small" href="/web/message/download?n=` + strconv.Itoa(n) + `" download>` + html.EscapeString(ctx.t("Download message (.eml)")) + `</a></div></div>
+<div class="msg-from"><span class="avatar">` + html.EscapeString(avatarInitial(from)) + `</span><div class="fromwrap"><div class="from-line">` + html.EscapeString(from) + `</div><div class="msg-date">` + html.EscapeString(fmt.Sprint(m["date"])) + `</div></div></div>
+<details class="msg-details"><summary>` + html.EscapeString(ctx.t("Details")) + `</summary><div class="meta">` +
+		html.EscapeString(ctx.t("From")) + `: ` + html.EscapeString(from) + `<br>` +
+		html.EscapeString(ctx.t("To")) + `: ` + html.EscapeString(fmt.Sprint(m["to"])) + `<br>` +
+		html.EscapeString(ctx.t("Date")) + `: ` + html.EscapeString(fmt.Sprint(m["date"])) + `</div></details>
+<div class="msg-body"><pre class="body">` + html.EscapeString(fmt.Sprint(m["body"])) + `</pre></div>` +
+		s.attachmentsHTML(ctx, n, atts) + `</div>`
+	return s.pageShell(ctx, sess, "inbox", body)
+}
+
+// attachmentsHTML renders the attachment chips under a message: name,
+// size, a Download button and, for previewable types, a Preview button
+// next to it. Files above their preview limit get Download only.
+func (s *Server) attachmentsHTML(ctx *reqCtx, n int, atts []emailAttachment) string {
+	if len(atts) == 0 {
+		return ""
 	}
-	body := `<a class="back" href="/web/inbox">&larr; ` + html.EscapeString(ctx.t("Back")) + `</a>
-<div class="card"><div class="msghead"><h2>` + html.EscapeString(fmt.Sprint(m["subject"])) + pgpBadge(ctx, fmt.Sprint(m["pgp"])) + `</h2><a class="btn ghost small" href="/web/message/download?n=` + strconv.Itoa(n) + `" download>` + html.EscapeString(ctx.t("Download message (.eml)")) + `</a></div>
-<div class="meta">` + html.EscapeString(ctx.t("From")) + `: ` + html.EscapeString(fmt.Sprint(m["from"])) + `<br>` + html.EscapeString(ctx.t("To")) + `: ` + html.EscapeString(fmt.Sprint(m["to"])) + `<br>` + html.EscapeString(ctx.t("Date")) + `: ` + html.EscapeString(fmt.Sprint(m["date"])) + `</div>
-<pre class="body">` + html.EscapeString(fmt.Sprint(m["body"])) + `</pre>` + atts + `</div>`
+	var b strings.Builder
+	b.WriteString(`<div class="att"><div class="att-title">` + html.EscapeString(ctx.t("Attachments")) + `</div><div class="attchips">`)
+	for i, a := range atts {
+		fmt.Fprintf(&b, `<div class="chip"><span class="chip-ext">%s</span><div class="chip-meta"><div class="chip-name" title="%s">%s</div><div class="chip-size">%s</div></div><div class="chip-actions"><a class="btn ghost small" href="/web/attachment?n=%d&i=%d" download>%s</a>`,
+			html.EscapeString(attachmentExt(a.Name)),
+			html.EscapeString(a.Name), html.EscapeString(a.Name), html.EscapeString(humanSize(int(a.Size))),
+			n, i, html.EscapeString(ctx.t("Download")))
+		if previewKind(a.Name, a.ContentType, a.Size) != "" {
+			fmt.Fprintf(&b, `<a class="btn ghost small" href="/web/attachment/preview?n=%d&i=%d">%s</a>`, n, i, html.EscapeString(ctx.t("Preview")))
+		}
+		b.WriteString(`</div></div>`)
+	}
+	b.WriteString(`</div></div>`)
+	return b.String()
+}
+
+// previewPage is the Gmail-like attachment viewer: a header bar with the
+// file name, size, Download and a link back to the message, then the
+// rendered preview (image or text/Markdown).
+func (s *Server) previewPage(ctx *reqCtx, sess *Session, n, idx int, att emailAttachment, kind string) string {
+	back := "/web/message?n=" + strconv.Itoa(n)
+	dl := fmt.Sprintf("/web/attachment?n=%d&i=%d", n, idx)
+	var content string
+	if kind == "image" {
+		content = `<div class="pv-stage"><img class="pv-img" src="` + fmt.Sprintf("/web/attachment/view?n=%d&i=%d", n, idx) + `" alt="` + html.EscapeString(att.Name) + `" loading="lazy"></div>`
+	} else if isMarkdownAttachment(att.Name, att.ContentType) {
+		content = `<div class="pv-text md">` + renderMarkdown(attachmentText(att)) + `</div>`
+	} else {
+		content = `<div class="pv-text"><pre>` + html.EscapeString(attachmentText(att)) + `</pre></div>`
+	}
+	body := `<div class="pv-bar"><div class="pv-meta"><div class="pv-name">` + html.EscapeString(att.Name) + `</div><div class="pv-size">` +
+		html.EscapeString(humanSize(len(att.Data))) + `</div></div><div class="pv-actions"><a class="btn small" href="` + dl + `" download>` + html.EscapeString(ctx.t("Download")) + `</a><a class="btn ghost small" href="` + back + `">` + html.EscapeString(ctx.t("Back to message")) + `</a></div></div>` + content
+	return s.pageShell(ctx, sess, "inbox", body)
+}
+
+// previewUnavailablePage explains why a preview cannot be shown and
+// offers the download instead.
+func (s *Server) previewUnavailablePage(ctx *reqCtx, sess *Session, n, idx int, att emailAttachment) string {
+	msg := ctx.t("Preview is not available for this file.")
+	if limit, ok := previewLimit(att.Name, att.ContentType); ok {
+		msg = ctx.tf("File is too large for preview. Maximum size: {size}.", map[string]string{"size": humanSize(int(limit))})
+	}
+	size := int(att.Size)
+	if len(att.Data) > size {
+		size = len(att.Data)
+	}
+	body := `<div class="pv-bar"><div class="pv-meta"><div class="pv-name">` + html.EscapeString(att.Name) + `</div><div class="pv-size">` + html.EscapeString(humanSize(size)) + `</div></div><div class="pv-actions"><a class="btn small" href="` + fmt.Sprintf("/web/attachment?n=%d&i=%d", n, idx) + `" download>` + html.EscapeString(ctx.t("Download")) + `</a><a class="btn ghost small" href="/web/message?n=` + strconv.Itoa(n) + `">` + html.EscapeString(ctx.t("Back to message")) + `</a></div></div><div class="err">` + html.EscapeString(msg) + `</div>`
 	return s.pageShell(ctx, sess, "inbox", body)
 }
 
@@ -410,11 +542,12 @@ func (s *Server) sentPage(ctx *reqCtx, sess *Session, ok string) string {
 			}
 			fmt.Fprintf(&rows, `<a class="row" href="/web/sent/view?id=%s">
 <div class="from">%s</div>
-<div class="subj">%s</div>
+<div class="subj">%s%s</div>
 <div class="date">%s</div>
 <div class="size"></div></a>`, html.EscapeString(fmt.Sprint(it["id"])),
 				html.EscapeString(ctx.tf("To: {to}", map[string]string{"to": fmt.Sprint(it["to"])})),
-				html.EscapeString(subj), html.EscapeString(fmt.Sprint(it["date"])))
+				html.EscapeString(subj), snippetHTML(fmt.Sprint(it["body"])),
+				html.EscapeString(fmt.Sprint(it["date"])))
 		}
 	}
 	note := ""
@@ -433,10 +566,23 @@ func (s *Server) sentView(ctx *reqCtx, sess *Session, id string) string {
 			if subj == "" {
 				subj = ctx.t("(no subject)")
 			}
+			atts := ""
+			if names, ok := it["attachments"].([]any); ok && len(names) > 0 {
+				list := make([]string, 0, len(names))
+				for _, nm := range names {
+					if m, ok := nm.(map[string]any); ok {
+						list = append(list, fmt.Sprint(m["name"]))
+					}
+				}
+				if len(list) > 0 {
+					atts = `<div class="att"><div class="att-title">` + html.EscapeString(ctx.tf("Attachments: {names}", map[string]string{"names": strings.Join(list, ", ")})) + `</div></div>`
+				}
+			}
 			body := `<a class="back" href="/web/sent">&larr; ` + html.EscapeString(ctx.t("Back")) + `</a>
-<div class="card"><h2>` + html.EscapeString(subj) + `</h2>
-<div class="meta">` + html.EscapeString(ctx.t("To")) + `: ` + html.EscapeString(fmt.Sprint(it["to"])) + `<br>` + html.EscapeString(ctx.t("Date")) + `: ` + html.EscapeString(fmt.Sprint(it["date"])) + `</div>
-<pre class="body">` + html.EscapeString(fmt.Sprint(it["body"])) + `</pre></div>`
+<div class="card msg-card">
+<div class="msg-top"><h1 class="msg-subject">` + html.EscapeString(subj) + `</h1></div>
+<div class="msg-from"><span class="avatar">` + html.EscapeString(avatarInitial(fmt.Sprint(it["to"]))) + `</span><div class="fromwrap"><div class="from-line">` + html.EscapeString(ctx.t("To")) + `: ` + html.EscapeString(fmt.Sprint(it["to"])) + `</div><div class="msg-date">` + html.EscapeString(fmt.Sprint(it["date"])) + `</div></div></div>
+<div class="msg-body"><pre class="body">` + html.EscapeString(fmt.Sprint(it["body"])) + `</pre></div>` + atts + `</div>`
 			return s.pageShell(ctx, sess, "sent", body)
 		}
 	}
@@ -480,7 +626,7 @@ func (s *Server) webGet(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pat
 			s.redirect(w, r, "/web/inbox", nil)
 			return
 		}
-		s.sendHTML(w, r, 200, s.messagePage(ctx, sess, n), nil)
+		s.sendHTML(w, r, 200, s.messagePage(ctx, sess, n, r.URL.Query().Get("f")), nil)
 	case "/web/message/download":
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
 		if n <= 0 {
@@ -503,17 +649,41 @@ func (s *Server) webGet(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pat
 			s.sendHTML(w, r, 400, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Message not found."))+`</div>`), nil)
 			return
 		}
-		raw, err := s.fetchRawMessage(sess.User, sess.POP3, n)
-		if err != nil {
-			s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.tf("Could not read message: {err}", map[string]string{"err": err.Error()}))+`</div>`), nil)
-			return
-		}
-		att, err := extractAttachment(raw, idx)
+		att, err := s.fetchAttachment(sess, n, idx)
 		if err != nil {
 			s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Attachment not found."))+`</div>`), nil)
 			return
 		}
 		s.sendDownload(w, att.Name, att.ContentType, att.Data)
+	case "/web/attachment/preview":
+		n, idx := attachmentQuery(r)
+		if n <= 0 || idx < 0 {
+			s.sendHTML(w, r, 400, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Message not found."))+`</div>`), nil)
+			return
+		}
+		att, err := s.fetchAttachment(sess, n, idx)
+		if err != nil {
+			s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Attachment not found."))+`</div>`), nil)
+			return
+		}
+		if kind := previewKind(att.Name, att.ContentType, int64(len(att.Data))); kind != "" {
+			s.sendHTML(w, r, 200, s.previewPage(ctx, sess, n, idx, att, kind), nil)
+			return
+		}
+		s.sendHTML(w, r, 200, s.previewUnavailablePage(ctx, sess, n, idx, att), nil)
+	case "/web/attachment/view":
+		n, idx := attachmentQuery(r)
+		if n <= 0 || idx < 0 {
+			s.sendHTML(w, r, 400, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Message not found."))+`</div>`), nil)
+			return
+		}
+		att, err := s.fetchAttachment(sess, n, idx)
+		if err != nil || previewKind(att.Name, att.ContentType, int64(len(att.Data))) != "image" {
+			s.sendHTML(w, r, 404, s.pageShell(ctx, sess, "", `<div class="err">`+html.EscapeString(ctx.t("Preview is not available for this file."))+`</div>`), nil)
+			return
+		}
+		s.sendInlineImage(w, att)
+
 	case "/web/sent":
 		s.sendHTML(w, r, 200, s.sentPage(ctx, sess, r.URL.Query().Get("ok")), nil)
 	case "/web/sent/view":
@@ -755,10 +925,22 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 			s.sendHTML(w, r, 502, s.composePage(ctx, sess, "", ctx.tf("Could not send: {err}", map[string]string{"err": err.Error()})), nil)
 			return
 		}
-		s.addSent(sess.User, map[string]any{
+		entry := map[string]any{
 			"id": randomToken(12), "to": to, "subject": subject,
 			"date": time.Now().Format("2006-01-02 15:04"), "body": body,
-		})
+		}
+		// Keep the sent attachment names so the Sent view can show what
+		// was attached; the payload itself is not stored again.
+		if att != nil {
+			size := int64(-1)
+			if f, ok := att.Reader.(*os.File); ok {
+				if st, err := f.Stat(); err == nil {
+					size = st.Size()
+				}
+			}
+			entry["attachments"] = []map[string]any{{"name": att.Name, "type": att.ContentType, "size": size}}
+		}
+		s.addSent(sess.User, entry)
 		s.redirect(w, r, "/web/sent?ok=1", nil)
 		return
 	}
@@ -890,12 +1072,13 @@ func (s *Server) spamPage(ctx *reqCtx, sess *Session, msgs bool) string {
 	} else {
 		for _, it := range spam {
 			n := it["n"]
-			fmt.Fprintf(&rows, `<a class="row" href="/web/message?n=%v">
+			fmt.Fprintf(&rows, `<a class="row" href="/web/message?n=%v&amp;f=spam">
 <div class="from">%s</div>
-<div class="subj">%s%s</div>
+<div class="subj">%s%s%s</div>
 <div class="date">%s</div>
 <div class="size">%s</div></a>`, n, html.EscapeString(fmt.Sprint(it["from"])), html.EscapeString(fmt.Sprint(it["subject"])),
-				pgpBadge(ctx, fmt.Sprint(it["pgp"])), html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
+				pgpBadge(ctx, fmt.Sprint(it["pgp"])), snippetHTML(it["snippet"]),
+				html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
 		}
 	}
 	blocked := ""

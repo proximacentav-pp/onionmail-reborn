@@ -65,7 +65,48 @@ textarea{min-height:260px;resize:vertical}
 .login .om-prefs{justify-content:flex-end;margin-bottom:12px}
 .om-toplogo{position:fixed;top:14px;right:18px;z-index:30;display:block;line-height:0}
 .om-toplogo img{display:block;width:auto;height:34px;max-width:120px;object-fit:contain}
-@media(max-width:800px){.om-toplogo{top:10px;right:12px}.om-toplogo img{height:28px}.shell{flex-direction:column}.sb{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}.nav{flex-direction:row;flex-wrap:wrap}.acc{margin:0;border:0;padding:0}.row{grid-template-columns:1fr 90px}.row .size{display:none}.main{padding:18px}}
+@media(max-width:800px){.om-toplogo{top:10px;right:12px}.om-toplogo img{height:28px}.shell{flex-direction:column}.sb{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}.nav{flex-direction:row;flex-wrap:wrap}.acc{margin:0;border:0;padding:0}.row{grid-template-columns:1fr 90px}.row .size{display:none}.snip{display:none}.msg-top h1{font-size:19px}.main{padding:18px}}
+.snip{color:#748394;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.msg-card{max-width:980px}
+.msg-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.msg-top h1{margin:0;font-size:22px;line-height:1.3;color:#16232f;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.msg-actions{display:flex;gap:8px;flex-wrap:wrap;flex:0 0 auto}
+.msg-from{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #e7edf3}
+.avatar{width:36px;height:36px;border-radius:50%;background:#e3edf9;color:#004488;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;flex:0 0 36px;overflow:hidden}
+.fromwrap{min-width:0}
+.from-line{font-weight:600;color:#233241;word-break:break-word}
+.msg-date{font-size:12px;color:#748394}
+.msg-details{margin-bottom:12px}
+.msg-details summary{cursor:pointer;font-size:12px;color:#5b6b7c;font-weight:600;user-select:none}
+.msg-details .meta{border:0;padding:8px 0 0;margin:0}
+.msg-body{border-top:1px solid #e7edf3;padding-top:16px}
+.attchips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{display:flex;align-items:center;gap:10px;border:1px solid #d5dde6;border-radius:10px;padding:8px 10px;max-width:360px;background:#fbfdff}
+.chip-ext{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:32px;padding:0 6px;border-radius:6px;background:#004488;color:#fff;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;flex:0 0 auto}
+.chip-meta{min-width:0}
+.chip-name{font-size:13px;font-weight:600;color:#233241;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.chip-size{font-size:11px;color:#748394}
+.chip-actions{display:flex;gap:6px;flex:0 0 auto;flex-wrap:wrap}
+.pv-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #d5dde6;border-radius:12px;padding:12px 16px;margin-bottom:16px}
+.pv-name{font-weight:700;color:#16232f;word-break:break-all}
+.pv-size{font-size:12px;color:#748394}
+.pv-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pv-stage{display:flex;justify-content:center;padding:20px;background:#fff;border:1px solid #d5dde6;border-radius:12px;min-height:240px}
+.pv-img{max-width:100%;max-height:75vh;height:auto;border-radius:6px}
+.pv-text{background:#fff;border:1px solid #d5dde6;border-radius:12px;padding:22px;max-width:900px}
+.pv-text pre{white-space:pre-wrap;word-break:break-word;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0;color:#1f2d3a}
+.md{font:15px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2733}
+.md h1,.md h2,.md h3{margin:18px 0 8px;color:#16232f}
+.md h1{font-size:22px}.md h2{font-size:19px}.md h3{font-size:16px}
+.md p{margin:0 0 12px;white-space:pre-wrap}
+.md ul,.md ol{margin:0 0 12px;padding-left:22px}
+.md li{margin:2px 0}
+.md blockquote{margin:0 0 12px;padding:6px 12px;border-left:3px solid #c9d5e2;color:#5b6b7c;background:#f7fafd}
+.md pre{background:#f7fafd;border:1px solid #e4eaf0;border-radius:8px;padding:12px;overflow:auto;margin:0 0 12px}
+.md code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#f0f4f8;border-radius:4px;padding:1px 4px}
+.md pre code{background:none;padding:0}
+.md hr{border:0;border-top:1px solid #e4eaf0;margin:16px 0}
+.md a{color:#004488}
 `
 
 const THEME = `
