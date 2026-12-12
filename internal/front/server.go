@@ -743,6 +743,17 @@ func (s *Server) omLimits() map[string]any {
 	}
 }
 
+// mailboxLimitBytes returns the per-mailbox size limit in bytes from the
+// configured limits state (box_mb; the webmail storage page uses the same
+// value). 0 means "no limit configured": the quota indicator stays hidden.
+func (s *Server) mailboxLimitBytes() int64 {
+	kb := int64(omcore.Int(s.omLimits(), "boxsize", 0))
+	if kb <= 0 {
+		return 0
+	}
+	return kb * 1024
+}
+
 func (s *Server) maxAttachmentBytes() int64 {
 	kb := int64(omcore.Int(s.omLimits(), "maxmsgsize", 262144))
 	max := kb * 1024
@@ -1290,9 +1301,12 @@ func scriptCSP() string {
 		sum := sha256.Sum256([]byte(cloudSwapBody(suffix)))
 		parts = append(parts, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
 	}
-	// The webmail new-message notification script (notifyScriptBody) is
-	// emitted by pageShell and allowed through the same hash mechanism.
+	// The webmail new-message notification script (notifyScriptBody) and
+	// the Inbox/Sent search+delete script (listScriptBody) are emitted by
+	// pageShell/searchBarHTML and allowed through the same hash mechanism.
 	sum := sha256.Sum256([]byte(notifyScriptBody))
+	parts = append(parts, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	sum = sha256.Sum256([]byte(listScriptBody))
 	parts = append(parts, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
 	return "script-src " + strings.Join(parts, " ")
 }

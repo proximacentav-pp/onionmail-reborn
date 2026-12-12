@@ -1375,7 +1375,16 @@
       "Enable notifications": "Benachrichtigungen aktivieren",
       "Close": "Schließen",
       "Spam list": "Spam-Liste",
-      "Recognized as spam": "Als Spam erkannt"
+      "Recognized as spam": "Als Spam erkannt",
+      "Search": "Suchen",
+      "Sender": "Absender",
+      "Content": "Inhalt",
+      "Find": "Finden",
+      "Clear": "Zurücksetzen",
+      "No messages match your search.": "Keine Nachrichten entsprechen Ihrer Suche.",
+      "Delete this message?": "Diese Nachricht löschen?",
+      "Message deleted.": "Nachricht gelöscht.",
+      "Could not delete the message.": "Nachricht konnte nicht gelöscht werden."
     },
     "fr": {
       "Inbox": "Réception",
@@ -1534,7 +1543,16 @@
       "Enable notifications": "Activer les notifications",
       "Close": "Fermer",
       "Spam list": "Liste de spam",
-      "Recognized as spam": "Reconnu comme spam"
+      "Recognized as spam": "Reconnu comme spam",
+      "Search": "Rechercher",
+      "Sender": "Expéditeur",
+      "Content": "Contenu",
+      "Find": "Trouver",
+      "Clear": "Effacer",
+      "No messages match your search.": "Aucun message ne correspond à votre recherche.",
+      "Delete this message?": "Supprimer ce message ?",
+      "Message deleted.": "Message supprimé.",
+      "Could not delete the message.": "Impossible de supprimer le message."
     },
     "ru": {
       "Inbox": "Входящие",
@@ -1726,7 +1744,16 @@
       "Enable notifications": "Включить уведомления",
       "Close": "Закрыть",
       "Spam list": "Спам-лист",
-      "Recognized as spam": "Определено как спам"
+      "Recognized as spam": "Определено как спам",
+      "Search": "Поиск",
+      "Sender": "Отправитель",
+      "Content": "Содержание",
+      "Find": "Найти",
+      "Clear": "Очистить",
+      "No messages match your search.": "Ничего не найдено по вашему запросу.",
+      "Delete this message?": "Удалить это письмо?",
+      "Message deleted.": "Письмо удалено.",
+      "Could not delete the message.": "Не удалось удалить письмо."
     },
     "es": {
       "Inbox": "Entrada",
@@ -1885,7 +1912,16 @@
       "Enable notifications": "Activar notificaciones",
       "Close": "Cerrar",
       "Spam list": "Lista de spam",
-      "Recognized as spam": "Reconocido como spam"
+      "Recognized as spam": "Reconocido como spam",
+      "Search": "Buscar",
+      "Sender": "Remitente",
+      "Content": "Contenido",
+      "Find": "Buscar",
+      "Clear": "Limpiar",
+      "No messages match your search.": "Ningún mensaje coincide con su búsqueda.",
+      "Delete this message?": "¿Eliminar este mensaje?",
+      "Message deleted.": "Mensaje eliminado.",
+      "Could not delete the message.": "No se pudo eliminar el mensaje."
     }
   },
   "vendor": {

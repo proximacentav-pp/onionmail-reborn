@@ -299,7 +299,10 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
 	// script itself is the hash-authorized notifyScriptBody constant.
 	notifyToggle := ""
 	notifyData := ""
+	quotaDiv := ""
 	if sess != nil {
+		quotaDiv = `<div id="om-quota" class="om-quota" hidden data-label="` +
+			html.EscapeString(ctx.tf("{p}% of {size} used", nil)) + `"></div>`
 		notifyToggle = `<button type="button" id="om-notify-toggle" class="om-notify-toggle">` +
 			html.EscapeString(ctx.t("Disable notifications")) + `</button>`
 		notifyData = `<div id="om-webmail" hidden data-addr="` + addr +
@@ -307,7 +310,8 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
 			`" data-off-label="` + html.EscapeString(ctx.t("Disable notifications")) +
 			`" data-from-label="` + html.EscapeString(ctx.t("From")) + `:"` +
 			` data-to-label="` + html.EscapeString(ctx.t("To")) + `:"` +
-			` data-close-label="` + html.EscapeString(ctx.t("Close")) + `"></div>` +
+			` data-close-label="` + html.EscapeString(ctx.t("Close")) + `"` +
+			` data-new-label="` + html.EscapeString(ctx.t("New message")) + `"></div>` +
 			`<script>` + notifyScriptBody + `</script>`
 	}
 	return `<!doctype html>
@@ -329,7 +333,7 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
   </nav>
   <div class="acc">
     <div class="who">` + user + `<br><span>` + addr + `</span></div>
-    ` + notifyToggle + `
+    ` + quotaDiv + notifyToggle + `
     <form method="post" action="/web/logout">
       <input type="hidden" name="csrf" value="` + csrf + `">
       <button type="submit">` + html.EscapeString(ctx.t("Log out")) + `</button>
@@ -340,7 +344,63 @@ func (s *Server) pageShell(ctx *reqCtx, sess *Session, active, body string) stri
 </div>` + notifyData + `</body></html>`
 }
 
-func (s *Server) inboxPage(ctx *reqCtx, sess *Session) string {
+// searchBarHTML renders the Inbox/Sent search control: a button that
+// opens a menu with three fields (sender, subject, content) plus the
+// labels the listScriptBody script needs. Filtering happens client-side
+// over the data-* attributes of the message rows, so no extra requests
+// are made.
+func (s *Server) searchBarHTML(ctx *reqCtx) string {
+	return `<div class="om-search" id="om-search"` +
+		` data-empty-label="` + html.EscapeString(ctx.t("No messages match your search.")) + `"` +
+		` data-confirm-label="` + html.EscapeString(ctx.t("Delete this message?")) + `">` +
+		`<button type="button" id="om-search-btn" class="om-search-btn">` + html.EscapeString(ctx.t("Search")) + `</button>` +
+		`<form id="om-search-menu" class="om-search-menu" hidden>` +
+		`<label for="om-q-from">` + html.EscapeString(ctx.t("Sender")) + `</label>` +
+		`<input id="om-q-from" name="q-from" type="text">` +
+		`<label for="om-q-subject">` + html.EscapeString(ctx.t("Subject")) + `</label>` +
+		`<input id="om-q-subject" name="q-subject" type="text">` +
+		`<label for="om-q-content">` + html.EscapeString(ctx.t("Content")) + `</label>` +
+		`<input id="om-q-content" name="q-content" type="text">` +
+		`<div class="om-search-actions"><button class="btn small" type="submit">` + html.EscapeString(ctx.t("Find")) + `</button>` +
+		`<button class="btn ghost small" type="button" id="om-search-clear">` + html.EscapeString(ctx.t("Clear")) + `</button></div>` +
+		`</form>` +
+		`<script>` + listScriptBody + `</script>` +
+		`</div>`
+}
+
+// listNoteHTML renders the deleted/error note shown above the message
+// list after a delete action redirects back.
+func (s *Server) listNoteHTML(ctx *reqCtx, kind string) string {
+	switch kind {
+	case "deleted":
+		return `<div class="ok">` + html.EscapeString(ctx.t("Message deleted.")) + `</div>`
+	case "error":
+		return `<div class="err">` + html.EscapeString(ctx.t("Could not delete the message.")) + `</div>`
+	}
+	return ""
+}
+
+// messageRowHTML renders one message card of the Inbox/Sent list: the
+// card body is a link, the red delete button sits next to it and posts
+// the delete action with the session CSRF token. data-from/data-subj/
+// data-body feed the client-side search filter.
+func (s *Server) messageRowHTML(ctx *reqCtx, csrf, href, delAction, delKey, delVal string, from, subjHTML, date, size, fromAttr, subjAttr, bodyAttr string) string {
+	return fmt.Sprintf(`<div class="row has-del" data-from="%s" data-subj="%s" data-body="%s">
+<a class="row-main" href="%s">
+<div class="from">%s</div>
+<div class="subj">%s</div>
+<div class="date">%s</div>
+<div class="size">%s</div></a>
+<form class="row-del" method="post" action="%s">
+<input type="hidden" name="csrf" value="%s"><input type="hidden" name="%s" value="%s">
+<button type="submit" title="%s">&#10005;</button></form></div>`,
+		html.EscapeString(fromAttr), html.EscapeString(subjAttr), html.EscapeString(bodyAttr),
+		href, from, subjHTML, date, size,
+		delAction, html.EscapeString(csrf), delKey, delVal,
+		html.EscapeString(ctx.t("Delete")))
+}
+
+func (s *Server) inboxPage(ctx *reqCtx, sess *Session, note string) string {
 	items, err := s.inboxItems(sess.User, sess.POP3, 300)
 	if err != nil {
 		body := `<div class="err">` + html.EscapeString(ctx.tf("Could not open mailbox: {err}", map[string]string{"err": err.Error()})) + `</div>`
@@ -351,20 +411,21 @@ func (s *Server) inboxPage(ctx *reqCtx, sess *Session) string {
 		rows.WriteString(`<div class="row"><div class="from">` + html.EscapeString(ctx.t("No messages")) + `</div><div class="subj"></div><div></div><div></div></div>`)
 	} else {
 		for _, it := range items {
-			n := it["n"]
-			fmt.Fprintf(&rows, `<a class="row" href="/web/message?n=%v">
-<div class="from">%s</div>
-<div class="subj">%s%s%s</div>
-<div class="date">%s</div>
-<div class="size">%s</div></a>`, n, html.EscapeString(fmt.Sprint(it["from"])), html.EscapeString(fmt.Sprint(it["subject"])),
-				pgpBadge(ctx, fmt.Sprint(it["pgp"])), snippetHTML(it["snippet"]),
-				html.EscapeString(fmt.Sprint(it["date"])), humanSize(intVal(it["size"])))
+			from := fmt.Sprint(it["from"])
+			subject := fmt.Sprint(it["subject"])
+			snippet := snippetHTML(it["snippet"])
+			date := html.EscapeString(fmt.Sprint(it["date"]))
+			size := humanSize(intVal(it["size"]))
+			rows.WriteString(s.messageRowHTML(ctx, sess.CSRF, "/web/message?n="+strconv.Itoa(intVal(it["n"])), "/web/delete", "n", strconv.Itoa(intVal(it["n"])),
+				html.EscapeString(from), html.EscapeString(subject)+pgpBadge(ctx, fmt.Sprint(it["pgp"]))+snippet, date, size,
+				from, subject, fmt.Sprint(it["snippet"])))
 		}
 	}
-	return s.pageShell(ctx, sess, "inbox", fmt.Sprintf(`<div class="top"><h1>%s</h1>
-<span class="muted">%s</span></div>%s<div class="list">%s</div>`, html.EscapeString(ctx.t("Inbox")),
+	header := fmt.Sprintf(`<div class="top"><h1>%s</h1>
+<span class="muted">%s</span>%s</div>`, html.EscapeString(ctx.t("Inbox")),
 		html.EscapeString(ctx.tf("Messages: {n}", map[string]string{"n": strconv.Itoa(len(items))})),
-		s.imapNoteHTML(ctx, sess.User), rows.String()))
+		s.searchBarHTML(ctx))
+	return s.pageShell(ctx, sess, "inbox", header+s.listNoteHTML(ctx, note)+s.imapNoteHTML(ctx, sess.User)+`<div class="list">`+rows.String()+`</div>`)
 }
 
 func pgpBadge(ctx *reqCtx, kind string) string {
@@ -558,23 +619,27 @@ func (s *Server) sentPage(ctx *reqCtx, sess *Session, ok string) string {
 			if subj == "" {
 				subj = ctx.t("(no subject)")
 			}
-			fmt.Fprintf(&rows, `<a class="row" href="/web/sent/view?id=%s">
-<div class="from">%s</div>
-<div class="subj">%s%s</div>
-<div class="date">%s</div>
-<div class="size"></div></a>`, html.EscapeString(fmt.Sprint(it["id"])),
-				html.EscapeString(ctx.tf("To: {to}", map[string]string{"to": fmt.Sprint(it["to"])})),
-				html.EscapeString(subj), snippetHTML(fmt.Sprint(it["body"])),
-				html.EscapeString(fmt.Sprint(it["date"])))
+			toLabel := ctx.tf("To: {to}", map[string]string{"to": fmt.Sprint(it["to"])})
+			body := fmt.Sprint(it["body"])
+			rows.WriteString(s.messageRowHTML(ctx, sess.CSRF, "/web/sent/view?id="+html.EscapeString(fmt.Sprint(it["id"])), "/web/sent/delete", "id", fmt.Sprint(it["id"]),
+				html.EscapeString(toLabel), html.EscapeString(subj)+snippetHTML(body), html.EscapeString(fmt.Sprint(it["date"])), "",
+				toLabel, subj, body))
 		}
 	}
-	note := ""
-	if ok != "" {
+	var note string
+	switch ok {
+	case "1":
 		note = `<div class="ok">` + html.EscapeString(ctx.t("Message sent.")) + `</div>`
+	case "deleted":
+		note = s.listNoteHTML(ctx, "deleted")
+	case "error":
+		note = s.listNoteHTML(ctx, "error")
 	}
-	return s.pageShell(ctx, sess, "sent", fmt.Sprintf(`<div class="top"><h1>%s</h1>
-<span class="muted">%s</span></div>%s<div class="list">%s</div>`, html.EscapeString(ctx.t("Sent")),
-		html.EscapeString(ctx.tf("Messages: {n}", map[string]string{"n": strconv.Itoa(len(items))})), note, rows.String()))
+	header := fmt.Sprintf(`<div class="top"><h1>%s</h1>
+<span class="muted">%s</span>%s</div>`, html.EscapeString(ctx.t("Sent")),
+		html.EscapeString(ctx.tf("Messages: {n}", map[string]string{"n": strconv.Itoa(len(items))})),
+		s.searchBarHTML(ctx))
+	return s.pageShell(ctx, sess, "sent", header+note+`<div class="list">`+rows.String()+`</div>`)
 }
 
 func (s *Server) sentView(ctx *reqCtx, sess *Session, id string) string {
@@ -637,7 +702,13 @@ func (s *Server) webGet(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pat
 	}
 	switch path {
 	case "/web/inbox":
-		s.sendHTML(w, r, 200, s.inboxPage(ctx, sess), nil)
+		note := ""
+		if r.URL.Query().Get("deleted") != "" {
+			note = "deleted"
+		} else if r.URL.Query().Get("error") != "" {
+			note = "error"
+		}
+		s.sendHTML(w, r, 200, s.inboxPage(ctx, sess, note), nil)
 	case "/web/message":
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
 		if n <= 0 {
@@ -809,6 +880,40 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 		s.redirect(w, r, "/web", nil)
 		return
 	}
+	if path == "/web/delete" {
+		f := s.form(r)
+		if !constEq(firstVal(f, "csrf"), sess.CSRF) {
+			s.sendHTML(w, r, 403, s.pageShell(ctx, sess, "inbox", `<div class="err">`+html.EscapeString(ctx.t("CSRF error."))+`</div>`), nil)
+			return
+		}
+		n, _ := strconv.Atoi(strings.TrimSpace(firstVal(f, "n")))
+		if n <= 0 {
+			s.redirect(w, r, "/web/inbox", nil)
+			return
+		}
+		if err := s.deletePOP3Message(sess.User, sess.POP3, n); err != nil {
+			s.logf("webmail delete: user=%q n=%d: %v", sess.User, n, err)
+			s.redirect(w, r, "/web/inbox?error=1", nil)
+			return
+		}
+		s.redirect(w, r, "/web/inbox?deleted=1", nil)
+		return
+	}
+	if path == "/web/sent/delete" {
+		f := s.form(r)
+		if !constEq(firstVal(f, "csrf"), sess.CSRF) {
+			s.sendHTML(w, r, 403, s.pageShell(ctx, sess, "sent", `<div class="err">`+html.EscapeString(ctx.t("CSRF error."))+`</div>`), nil)
+			return
+		}
+		id := strings.TrimSpace(firstVal(f, "id"))
+		if !sentIDRe.MatchString(id) {
+			s.redirect(w, r, "/web/sent", nil)
+			return
+		}
+		s.deleteSent(sess.User, id)
+		s.redirect(w, r, "/web/sent?ok=deleted", nil)
+		return
+	}
 	if path == "/web/logout" {
 		f := s.form(r)
 		if !constEq(firstVal(f, "csrf"), sess.CSRF) {
@@ -969,6 +1074,10 @@ func (s *Server) webPost(ctx *reqCtx, w http.ResponseWriter, r *http.Request, pa
 
 var spamIndexRe = regexp.MustCompile(`^\d+\s*=\s*`)
 
+// sentIDRe guards the id of a sent-message delete request; ids are
+// randomToken values (URL-safe base64).
+var sentIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // spamMatches reports whether an entry of the backend spam list blocks the
 // given sender address, following the vendor backend semantics: an exact
 // address match or a whole-domain match ("*@domain", also accepted written
@@ -1061,12 +1170,7 @@ func (s *Server) spamPage(ctx *reqCtx, sess *Session, msgs bool) string {
 <div></div><div></div></div>`)
 		}
 	}
-	listBlock := `
-<div class="card">
-<p class="muted">` + html.EscapeString(ctx.t("The spam list blocks senders at SMTP level.")) + `</p>
-<p class="muted">` + html.EscapeString(ctx.t("The spam list is edited only via the ControlPort (spam add / spam del), as before.")) + `</p>
-</div>
-<div class="list">` + listRows.String() + `</div>`
+	listBlock := `<div class="list">` + listRows.String() + `</div>`
 	okBtn := `<a class="btn" href="/web/spam?ok=1">` + html.EscapeString(ctx.t("OK")) + `</a>`
 
 	var body string

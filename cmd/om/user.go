@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +25,61 @@ var (
 	omExitServerRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 )
 
-const omPassMinLen = 8
+// omPassMinLen is the floor used when the backend configuration cannot
+// be read; the Java backend default (Config.PasswordSize) is 24.
+const omPassMinLen = 24
+
+// backendPasswordMinLen returns the minimum password length the backend
+// enforces on addusr (Config.PasswordSize). The directive is read from
+// the server configuration files in /etc/onionmail (the shipped
+// filesystem.conf sets 39); the last occurrence wins, matching how the
+// Java backend concatenates the .conf files. Values below 7 are
+// impossible (the backend parser clamps PasswordSize to 7..256), so 7
+// is the floor for a value read from the configuration.
+func backendPasswordMinLen() int {
+	return backendPasswordMinLenFrom("/etc/onionmail")
+}
+
+// backendPasswordMinLenFrom is backendPasswordMinLen with an injectable
+// configuration directory so tests can point it at a temp dir.
+func backendPasswordMinLenFrom(dir string) int {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return omPassMinLen
+	}
+	var names []string
+	for _, e := range ents {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".conf") {
+			names = append(names, filepath.Join(dir, e.Name()))
+		}
+	}
+	sort.Strings(names)
+	n := 0
+	for _, f := range names {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			fields := strings.Fields(strings.TrimSpace(strings.ToLower(line)))
+			if len(fields) >= 2 && fields[0] == "passwordsize" {
+				if v, err := strconv.Atoi(fields[1]); err == nil {
+					n = v
+				}
+			}
+		}
+	}
+	if n == 0 {
+		return omPassMinLen
+	}
+	if n < 7 {
+		return 7
+	}
+	if n > 256 {
+		return 256
+	}
+	return n
+}
 
 // userRmInput buffers stdin for the Y/N confirmation; a dedicated reader so
 // the password prompt code and the confirmation never fight over the buffer.
@@ -65,6 +122,8 @@ func userUsage() {
 	fmt.Fprintln(os.Stderr, "    --passwd            ask for the POP3 and SMTP passwords interactively (like passwd);")
 	fmt.Fprintln(os.Stderr, "                        when stdin is not a terminal (pipe or docker exec -i) two")
 	fmt.Fprintln(os.Stderr, "                        plain lines are read instead, POP3 first, then SMTP;")
+	fmt.Fprintln(os.Stderr, "                        the minimum length is set by the server (PasswordSize,")
+	fmt.Fprintln(os.Stderr, "                        see /etc/onionmail/filesystem.conf; default 24);")
 	fmt.Fprintln(os.Stderr, "                        without it the server generates both passwords")
 	fmt.Fprintln(os.Stderr, "  om user rm NAME")
 	fmt.Fprintln(os.Stderr, "    ask Y/N and, when answered Y, delete the mailbox and all the user's data:")
@@ -269,14 +328,18 @@ func userNewCmd(args []string) int {
 
 	vmatMail := ""
 	vmatPass := ""
+	exitDomain := ""
 	if exitName != "" {
-		vmatMail, vmatPass = setupExitName(name, exitName, exitServer)
+		vmatMail, vmatPass, exitDomain = setupExitName(name, exitName, exitServer)
 	}
 
 	// Report format requested by the operator; extra fields are appended.
 	fmt.Println("username: " + name)
 	if exitName != "" {
 		fmt.Println("exit-username: " + exitName)
+		if exitDomain != "" {
+			fmt.Println("exit_name: " + exitName + "@" + exitDomain)
+		}
 	}
 	fmt.Println("POP3pass: " + pop3)
 	fmt.Println("SMTPpass: " + smtp)
@@ -296,9 +359,11 @@ func userNewCmd(args []string) int {
 // port is used. When the exit username differs from the mailbox name
 // an alias exitName -> name is created first, so mail arriving as
 // exitName@<server>.onion still reaches the mailbox. It returns the
-// registered VMAT address (empty when registration failed) and the VMAT
-// password issued by the exit server.
-func setupExitName(name, exitName, exitServer string) (string, string) {
+// registered VMAT address (empty when registration failed), the VMAT
+// password issued by the exit server and the exit domain that was chosen
+// (empty when no exit server was available), so the caller can print the
+// full exit_name address even when the registration itself failed.
+func setupExitName(name, exitName, exitServer string) (string, string, string) {
 	domain := exitServer
 	var flags string
 	if domain == "" {
@@ -306,7 +371,7 @@ func setupExitName(name, exitName, exitServer string) (string, string) {
 		domain, flags, err = bestExitDomain()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "om user new: warning: no exit server available, clearnet mail stays disabled: "+err.Error())
-			return "", ""
+			return "", "", ""
 		}
 	}
 	if flags != "" && !strings.ContainsRune(flags, 'V') {
@@ -325,22 +390,22 @@ func setupExitName(name, exitName, exitServer string) (string, string) {
 	reply, err := omcore.ControlCommandFull("vmatreg "+exitName+"@"+domain, true, 90*time.Second)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "om user new: warning: VMAT registration failed: "+err.Error())
-		return "", ""
+		return "", "", domain
 	}
 	if !strings.HasPrefix(reply[0], "+OK") {
 		fmt.Fprintln(os.Stderr, "om user new: warning: VMAT registration failed: "+strings.TrimSpace(strings.TrimPrefix(reply[0], "-ERR")))
-		return "", ""
+		return "", "", domain
 	}
 	kv := parseControlKV(reply)
 	if kv["vmat"] != "1" {
 		fmt.Fprintln(os.Stderr, "om user new: warning: exit server did not confirm the VMAT registration")
-		return "", ""
+		return "", "", domain
 	}
 	vmatMail := exitName + "@" + domain
 	if m := kv["vmatmail"]; m != "" {
 		vmatMail = m
 	}
-	return vmatMail, kv["vmatpass"]
+	return vmatMail, kv["vmatpass"], domain
 }
 
 // bestExitDomain asks the control port for the best exit server.
@@ -515,8 +580,9 @@ func askMailPassword(kind string) (string, error) {
 	if !stdinTerminal() {
 		return readPlainPassword(kind)
 	}
+	minLen := backendPasswordMinLen()
 	for attempt := 1; attempt <= 3; attempt++ {
-		fmt.Printf("New %s password: ", kind)
+		fmt.Printf("New %s password (at least %d characters): ", kind, minLen)
 		p1, err := readHiddenLine()
 		if err != nil {
 			return "", eofHint(err)
@@ -532,8 +598,8 @@ func askMailPassword(kind string) (string, error) {
 			fmt.Println("Sorry, passwords do not match. Try again.")
 			continue
 		}
-		if len(p1) < omPassMinLen {
-			fmt.Printf("Password is too short: it must be at least %d characters.\n", omPassMinLen)
+		if len(p1) < minLen {
+			fmt.Printf("Password is too short: this server requires at least %d characters (PasswordSize in /etc/onionmail/filesystem.conf).\n", minLen)
 			continue
 		}
 		return p1, nil
@@ -564,8 +630,8 @@ func readPlainPassword(kind string) (string, error) {
 	if err != nil && p == "" {
 		return "", eofHint(err)
 	}
-	if len(p) < omPassMinLen {
-		return "", fmt.Errorf("password is too short: it must be at least %d characters", omPassMinLen)
+	if min := backendPasswordMinLen(); len(p) < min {
+		return "", fmt.Errorf("password is too short: this server requires at least %d characters (PasswordSize in /etc/onionmail/filesystem.conf)", min)
 	}
 	return p, nil
 }

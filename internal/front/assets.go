@@ -115,6 +115,25 @@ textarea{min-height:260px;resize:vertical}
 .om-notify .om-notify-meta{color:#5b6b7c;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .om-notify h2{margin:6px 0;font-size:16px;color:#16232f;overflow-wrap:anywhere}
 .om-notify .om-notify-body{white-space:pre-wrap;word-break:break-word;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0;color:#1f2d3a;max-height:130px;overflow:auto}
+
+.om-quota{margin-bottom:8px;font-size:12px;font-weight:600;word-break:break-all}
+.om-quota.lvl-green{color:#1a7f37}
+.om-quota.lvl-yellow{color:#b58900}
+.om-quota.lvl-orange{color:#d9480f}
+.om-quota.lvl-red{color:#c92a2a}
+.om-search{position:relative;margin-left:12px;flex:0 0 auto}
+.om-search-btn{padding:6px 14px;font-size:13px}
+.om-search-menu{position:absolute;z-index:50;top:calc(100% + 8px);right:0;background:#fff;border:1px solid #d5dde6;border-radius:10px;box-shadow:0 8px 24px rgba(16,42,67,.16);padding:12px;display:flex;flex-direction:column;gap:6px;min-width:280px}
+.om-search-menu label{font-size:12px;color:#5b6b7c;font-weight:600;margin:0}
+.om-search-menu input{border:1px solid #c9d5e2;border-radius:8px;padding:8px 10px;font:14px system-ui,sans-serif;background:#fbfdff;color:#1b2733;width:100%}
+.om-search-actions{display:flex;gap:8px;margin-top:6px}
+.om-search-none{color:#748394}
+.row.has-del{grid-template-columns:230px 1fr 150px 70px 34px}
+.row-main{display:contents}
+.row-del{display:flex;align-items:center;justify-content:center;margin:0;padding:0;border:0;background:none}
+.row-del button{width:30px;height:30px;padding:0;background:#c92a2a!important;border:0!important;border-radius:8px!important;color:#fff!important;font:700 15px/1 system-ui,sans-serif!important;cursor:pointer}
+.row-del button:hover{background:#a51111!important}
+@media(max-width:800px){.row.has-del{grid-template-columns:1fr 90px 34px}}
 `
 
 // notifyScriptBody is the webmail new-message polling script included in
@@ -132,11 +151,26 @@ var offLabel=root.getAttribute('data-off-label')||'';
 var fromLabel=root.getAttribute('data-from-label')||'';
 var toLabel=root.getAttribute('data-to-label')||'';
 var closeLabel=root.getAttribute('data-close-label')||'';
+var newLabel=root.getAttribute('data-new-label')||'New message';
+var quota=document.getElementById('om-quota');
+var quotaLabel=(quota&&quota.getAttribute('data-label'))||'{p}% of {size} used';
 var btn=document.getElementById('om-notify-toggle');
-var KEY='om-notify',INTERVAL=20000,last=null,timer=null,stopped=true;
+var KEY='om-notify',INTERVAL=20000,QUOTA_INTERVAL=60000,last=null,timer=null,qTimer=null,stopped=true;
 function enabled(){try{return window.localStorage.getItem(KEY)!=='off';}catch(e){return true;}}
 function setBtn(){if(btn)btn.textContent=enabled()?offLabel:onLabel;}
 function closeBox(n){var el=document.getElementById('om-notify');if(el&&el.parentNode)el.parentNode.removeChild(el);if(typeof n==='number')last=n;}
+function humanSize(n){if(!(n>0))return '';var u=['B','KB','MB','GB','TB'];var i=0;while(n>=1024&&i<u.length-1){n=n/1024;i++;}var s=(i>0)?n.toFixed(1):String(n);return s+' '+u[i];}
+function setQuota(used,limit){
+if(!quota)return;
+if(!(limit>0)){quota.hidden=true;return;}
+var pct=Math.floor(used*100/limit);
+if(pct<0)pct=0;if(pct>100)pct=100;
+var lvl='lvl-green';
+if(pct>80){lvl='lvl-red';}else if(pct>50){lvl='lvl-orange';}else if(pct>30){lvl='lvl-yellow';}
+quota.className='om-quota '+lvl;
+quota.hidden=false;
+quota.textContent=quotaLabel.replace('{p}',String(pct)).replace('{size}',humanSize(limit));
+}
 function show(d){
 closeBox();
 var box=document.createElement('div');box.id='om-notify';
@@ -144,16 +178,17 @@ var bar=document.createElement('div');bar.className='om-notify-bar';
 var x=document.createElement('button');x.type='button';x.className='om-notify-x';x.textContent='\u00d7';x.setAttribute('aria-label',closeLabel);
 x.addEventListener('click',function(){closeBox(d.n);});
 bar.appendChild(x);box.appendChild(bar);
-var m1=document.createElement('div');m1.className='om-notify-meta';m1.textContent=fromLabel+' '+(d.from||'');box.appendChild(m1);
+if(d.from){var m1=document.createElement('div');m1.className='om-notify-meta';m1.textContent=fromLabel+' '+d.from;box.appendChild(m1);}
 var m2=document.createElement('div');m2.className='om-notify-meta';m2.textContent=toLabel+' '+addr;box.appendChild(m2);
-var h=document.createElement('h2');h.textContent=d.subject||'';box.appendChild(h);
-var pre=document.createElement('pre');pre.className='om-notify-body';pre.textContent=d.body||'';box.appendChild(pre);
+var h=document.createElement('h2');h.textContent=d.subject||newLabel;box.appendChild(h);
+if(d.body){var pre=document.createElement('pre');pre.className='om-notify-body';pre.textContent=d.body;box.appendChild(pre);}
 document.body.appendChild(box);
 }
 function preview(n){
 fetch('/web/poll?preview='+encodeURIComponent(n),{credentials:'same-origin'})
 .then(function(r){return r.ok?r.json():null;})
-.then(function(d){if(d&&d.n)show(d);}).catch(function(){});
+.then(function(d){if(d&&d.n){show(d);}else{show({n:n,subject:newLabel});}})
+.catch(function(){show({n:n,subject:newLabel});});
 }
 function poll(){
 return fetch('/web/poll',{credentials:'same-origin'})
@@ -161,13 +196,25 @@ return fetch('/web/poll',{credentials:'same-origin'})
 .then(function(d){
 if(!d)return;
 var c=parseInt(d.count,10)||0;
+setQuota(parseInt(d.usage,10)||0,parseInt(d.limit,10)||0);
 if(last===null){last=c;return;}
-if(c>last){last=c;preview(c);}
+if(c>last){preview(c);}
+// Always track the current count. When messages are removed by another
+// client (a POP3 downloader or auto-cleanup) the baseline must follow,
+// otherwise later arrivals never raise the count above it and the
+// notification silently stops working.
+last=c;
 }).catch(function(){});
 }
 function loop(){
 timer=null;if(stopped)return;
 poll().then(function(){if(!stopped&&!timer)timer=setTimeout(loop,INTERVAL);});
+}
+function quotaPoll(){
+fetch('/web/poll',{credentials:'same-origin'})
+.then(function(r){return r.ok?r.json():null;})
+.then(function(d){if(d)setQuota(parseInt(d.usage,10)||0,parseInt(d.limit,10)||0);})
+.catch(function(){});
 }
 function start(){if(!stopped)return;stopped=false;loop();}
 function stop(){stopped=true;if(timer){clearTimeout(timer);timer=null;}closeBox();}
@@ -178,7 +225,72 @@ setBtn();
 if(now==='on'){start();}else{stop();}
 });
 setBtn();
+// The quota indicator refreshes on page load, every minute and with every
+// notification poll; it works even when notifications are switched off.
+quotaPoll();
+qTimer=setInterval(quotaPoll,QUOTA_INTERVAL);
 if(enabled())start();
+})();`
+
+// listScriptBody powers the Inbox/Sent search menu and the delete
+// confirmation on the message rows. It is hash-authorized through
+// scriptCSP() like notifyScriptBody; all labels travel in data-*
+// attributes and the script contains no per-user data.
+const listScriptBody = `(function(){
+var box=document.getElementById('om-search');if(!box)return;
+var btn=document.getElementById('om-search-btn');
+var menu=document.getElementById('om-search-menu');
+var clearBtn=document.getElementById('om-search-clear');
+var rows=Array.prototype.slice.call(document.querySelectorAll('.list .row'));
+function norm(s){return (s||'').toLowerCase();}
+function filter(){
+var f=norm(box.getAttribute('data-q-from'));
+var s=norm(box.getAttribute('data-q-subj'));
+var c=norm(box.getAttribute('data-q-body'));
+var any=f||s||c;
+var shown=0;
+rows.forEach(function(r){
+var ok=true;
+if(any){
+ok=(!f||norm(r.getAttribute('data-from')).indexOf(f)>=0)
+&&(!s||norm(r.getAttribute('data-subj')).indexOf(s)>=0)
+&&(!c||norm(r.getAttribute('data-body')).indexOf(c)>=0);
+}
+if(ok){r.style.display='';shown++;}else{r.style.display='none';}
+});
+var old=document.getElementById('om-search-empty');
+if(old&&old.parentNode)old.parentNode.removeChild(old);
+if(any&&shown===0){
+var d=document.createElement('div');d.id='om-search-empty';d.className='row om-search-none';
+d.textContent=box.getAttribute('data-empty-label')||'';
+var list=document.querySelector('.list');
+if(list)list.appendChild(d);
+}
+}
+if(btn&&menu)btn.addEventListener('click',function(){
+if(menu.hasAttribute('hidden')){menu.removeAttribute('hidden');var first=menu.querySelector('input');if(first)first.focus();}
+else{menu.setAttribute('hidden','');}
+});
+if(menu)menu.addEventListener('submit',function(e){
+e.preventDefault();
+box.setAttribute('data-q-from',menu.elements['q-from'].value);
+box.setAttribute('data-q-subj',menu.elements['q-subject'].value);
+box.setAttribute('data-q-body',menu.elements['q-content'].value);
+filter();
+});
+if(clearBtn)clearBtn.addEventListener('click',function(){
+menu.elements['q-from'].value='';menu.elements['q-subject'].value='';menu.elements['q-content'].value='';
+box.removeAttribute('data-q-from');box.removeAttribute('data-q-subj');box.removeAttribute('data-q-body');
+filter();
+});
+// Ask before deleting a message from the list; plain form fallback keeps
+// deletion working when scripts are unavailable.
+document.addEventListener('submit',function(e){
+var f=e.target;
+if(f&&(' '+f.className+' ').indexOf(' row-del ')>=0){
+if(!window.confirm(box.getAttribute('data-confirm-label')||'Delete this message?')){e.preventDefault();}
+}
+});
 })();`
 
 const THEME = `

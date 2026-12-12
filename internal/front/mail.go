@@ -210,6 +210,23 @@ func pop3Stats(login, password string) (int, int, error) {
 	return p.stat()
 }
 
+// deletePOP3Message marks message n for deletion in the POP3 mailbox
+// and commits the deletion with QUIT (the webmail delete button on the
+// Inbox cards). A clean QUIT is required: without it the deletion is
+// not applied.
+func (s *Server) deletePOP3Message(user, password string, n int) error {
+	p, err := dialPOP3(user, password, 15*time.Second)
+	if err != nil {
+		return err
+	}
+	if err := p.cmd(fmt.Sprintf("DELE %d", n)); err != nil {
+		_ = p.c.Close()
+		return err
+	}
+	p.quit()
+	return nil
+}
+
 // previewBodyLines returns up to n first lines of a message body for the
 // new-message notification: leading blank lines are skipped, trailing
 // whitespace is trimmed per line and the whole preview is capped so one
@@ -263,12 +280,14 @@ func (s *Server) pollHandler(ctx *reqCtx, w http.ResponseWriter, r *http.Request
 		s.sendBytes(w, r, 200, b, "application/json", nil)
 		return
 	}
-	count, _, err := pop3Stats(sess.User, sess.POP3)
+	count, used, err := pop3Stats(sess.User, sess.POP3)
 	if err != nil {
 		s.sendBytes(w, r, 502, []byte(`{"error":"mailbox unavailable"}`), "application/json", nil)
 		return
 	}
-	b, _ := json.Marshal(map[string]any{"count": count})
+	// usage/limit feed the colored mailbox-quota indicator in the
+	// sidebar; the limit comes from the configured box_mb (0 hides it).
+	b, _ := json.Marshal(map[string]any{"count": count, "usage": used, "limit": s.mailboxLimitBytes()})
 	s.sendBytes(w, r, 200, b, "application/json", nil)
 }
 
@@ -1284,6 +1303,38 @@ func (s *Server) addSent(user string, entry map[string]any) {
 		_ = os.Chmod(tmp, 0o600)
 		_ = os.Rename(tmp, path)
 	}
+}
+
+// deleteSent removes one sent message (by id) from the user's sent
+// store; it reports whether the entry existed. The write follows the
+// same lock + tmp + rename pattern as addSent.
+func (s *Server) deleteSent(user, id string) bool {
+	path, err := sentPath(user)
+	if err != nil {
+		return false
+	}
+	s.sentMu.Lock()
+	defer s.sentMu.Unlock()
+	data := s.loadSent(user)
+	found := false
+	out := make([]map[string]any, 0, len(data))
+	for _, it := range data {
+		if fmt.Sprint(it["id"]) == id {
+			found = true
+			continue
+		}
+		out = append(out, it)
+	}
+	if !found {
+		return false
+	}
+	b, _ := json.Marshal(out)
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Chmod(tmp, 0o600)
+		_ = os.Rename(tmp, path)
+	}
+	return true
 }
 
 type registryData struct {

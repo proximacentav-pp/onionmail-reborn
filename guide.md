@@ -135,7 +135,9 @@ registration impossible without a valid code.
 directly from the command line. Without `--passwd` the server generates both
 passwords; with `--passwd` you type the POP3 and the SMTP password
 interactively (hidden input, confirmation, three attempts, POP3 first, then
-SMTP). When stdin is not a terminal (a pipe, or the closed stdin of
+SMTP). The minimum password length is the one the backend enforces
+(`PasswordSize`, see `/etc/onionmail/filesystem.conf`; default 24, the
+shipped configuration sets 39) and is shown in the prompt. When stdin is not a terminal (a pipe, or the closed stdin of
 `docker exec` without `-i`) two plain lines are read instead, POP3 first,
 then SMTP; if no input arrives at all the command prints a hint about
 `docker exec -it` instead of failing with `EOF`. `--exit-name` sets the exit username (the part before
@@ -143,7 +145,8 @@ then SMTP; if no input arrives at all the command prints a hint about
 created when the exit name differs from the mailbox name, and a VMAT address
 (`vmatreg exit@<domain>`) is registered for clearnet mail. Without
 `--exit-name` the mailbox cannot send or receive clearnet mail. The command
-prints every credential: `username`, `exit-username`, `POP3pass`,
+prints every credential: `username`, `exit-username`, `exit_name`
+(the full clearnet address `exit@<exit-domain>`), `POP3pass`,
 `SMTPpass`, `email` (`name@<server>.onion`), `email-VMAT`
 (`name@<exit-domain>`) and, after a successful VMAT registration,
 `VMATpass`. The mailbox can sign in at `/web` right away: the webmail stores
@@ -322,7 +325,9 @@ vouchers» запрещает регистрацию без действующе
 `om user new --name ИМЯ [--exit-name EXIT] [--passwd]` создаёт почтовый
 ящик прямо из командной строки. Без `--passwd` оба пароля генерирует
 сервер; с `--passwd` пароли POP3 и SMTP вводятся интерактивно (скрытый
-ввод, подтверждение, до трёх попыток; сначала POP3, затем SMTP). Если stdin —
+ввод, подтверждение, до трёх попыток; сначала POP3, затем SMTP). Минимальная длина пароля — та, что требует бэкенд
+(`PasswordSize`, см. `/etc/onionmail/filesystem.conf`; по умолчанию 24,
+в комплекте поставки задано 39) и показывается в приглашении. Если stdin —
 не терминал (пайп или закрытый stdin у `docker exec` без `-i`), вместо
 скрытого ввода читаются две обычные строки: сначала POP3, затем SMTP; если
 ввода нет вообще, команда печатает подсказку про `docker exec -it` вместо
@@ -331,7 +336,8 @@ vouchers» запрещает регистрацию без действующе
 отличии exit-имени от имени ящика создаётся алиас, и регистрируется
 VMAT-адрес (`vmatreg exit@<домен>`) для клирнет-почты. Без `--exit-name`
 ящик не сможет отправлять и получать клирнет-письма. Команда печатает все
-данные: `username`, `exit-username`, `POP3pass`, `SMTPpass`, `email`
+данные: `username`, `exit-username`, `exit_name` (полный клирнет-адрес
+`exit@<домен-exit-узла>`), `POP3pass`, `SMTPpass`, `email`
 (`name@<server>.onion`), `email-VMAT` (`name@<домен-exit-узла>`) и — при
 успешной VMAT-регистрации — `VMATpass`. Ящик сразу доступен для входа в
 `/web` (веб-почта сохранит учётные данные после первого успешного входа).
@@ -512,7 +518,9 @@ ermöglicht die Registrierung nur mit gültigem Code.
 direkt auf der Kommandozeile an. Ohne `--passwd` erzeugt der Server beide
 Passwörter; mit `--passwd` werden das POP3- und das SMTP-Passwort
 interaktiv eingegeben (verdeckte Eingabe, Bestätigung, drei Versuche,
-zuerst POP3, dann SMTP). Ist stdin kein Terminal (Pipe oder das geschlossene
+zuerst POP3, dann SMTP). Die minimale Passwortlänge bestimmt der Server
+(`PasswordSize`, siehe `/etc/onionmail/filesystem.conf`; Standard 24, die
+mitgelieferte Konfiguration setzt 39) und wird im Prompt angezeigt. Ist stdin kein Terminal (Pipe oder das geschlossene
 stdin von `docker exec` ohne `-i`), werden stattdessen zwei normale Zeilen
 eingelesen, zuerst POP3, dann SMTP; fehlt die Eingabe ganz, gibt der Befehl
 einen Hinweis zu `docker exec -it` aus, statt mit „EOF“ abzubrechen.
@@ -707,7 +715,10 @@ vouchers » rend l'inscription impossible sans code valide.
 lettres directement en ligne de commande. Sans `--passwd`, le serveur
 génère les deux mots de passe ; avec `--passwd`, les mots de passe POP3 et
 SMTP sont saisis interactivement (saisie masquée, confirmation, trois
-essais, POP3 d'abord, puis SMTP). Si stdin n'est pas un terminal (un tube,
+essais, POP3 d'abord, puis SMTP). La longueur minimale du mot de passe est
+celle imposée par le serveur (`PasswordSize`, voir
+`/etc/onionmail/filesystem.conf` ; 24 par défaut, la configuration livrée
+fixe 39) et est affichée dans l'invite. Si stdin n'est pas un terminal (un tube,
 ou le stdin fermé de `docker exec` sans `-i`), deux lignes ordinaires sont
 lues à la place, POP3 d'abord, puis SMTP ; sans aucune entrée, la commande
 affiche une indication sur `docker exec -it` au lieu d'échouer avec « EOF ».
@@ -717,7 +728,8 @@ affiche une indication sur `docker exec -it` au lieu d'échouer avec « EOF ».
 boîte, et une adresse VMAT (`vmatreg exit@<domaine>`) est enregistrée pour
 le courrier clearnet. Sans `--exit-name`, la boîte ne peut pas envoyer ni
 recevoir de courrier clearnet. La commande affiche toutes les
-informations : `username`, `exit-username`, `POP3pass`, `SMTPpass`,
+informations : `username`, `exit-username`, `exit_name` (l'adresse
+clearnet complète `exit@<domaine-exit>`), `POP3pass`, `SMTPpass`,
 `email` (`name@<server>.onion`), `email-VMAT` (`name@<domaine-exit>`) et,
 en cas de succès de l'enregistrement VMAT, `VMATpass`.
 
@@ -901,7 +913,10 @@ impide el registro sin un código válido.
 directamente desde la línea de órdenes. Sin `--passwd`, el servidor genera
 ambas contraseñas; con `--passwd`, las contraseñas POP3 y SMTP se
 introducen de forma interactiva (entrada oculta, confirmación, tres
-intentos, primero POP3 y luego SMTP). Si stdin no es un terminal (una tubería
+intentos, primero POP3 y luego SMTP). La longitud mínima de la contraseña
+es la que impone el servidor (`PasswordSize`, véase
+`/etc/onionmail/filesystem.conf`; 24 por defecto, la configuración incluida
+fija 39) y se muestra en el indicador. Si stdin no es un terminal (una tubería
 o el stdin cerrado de `docker exec` sin `-i`), se leen dos líneas normales en
 su lugar, primero POP3 y luego SMTP; si no llega ninguna entrada, la orden
 muestra una pista sobre `docker exec -it` en vez de fallar con «EOF».
@@ -911,7 +926,8 @@ exit (`bestexit`), se crea un alias si el usuario de exit difiere del
 nombre del buzón y se registra una dirección VMAT
 (`vmatreg exit@<dominio>`) para el correo clearnet. Sin `--exit-name`, el
 buzón no podrá enviar ni recibir correo clearnet. La orden muestra todos
-los datos: `username`, `exit-username`, `POP3pass`, `SMTPpass`, `email`
+los datos: `username`, `exit-username`, `exit_name` (la dirección
+clearnet completa `exit@<dominio-exit>`), `POP3pass`, `SMTPpass`, `email`
 (`name@<server>.onion`), `email-VMAT` (`name@<dominio-exit>`) y, si el
 registro VMAT tuvo éxito, `VMATpass`.
 
